@@ -48,6 +48,9 @@ define Package/luci-app-t551m/install
 	$(INSTALL_DIR) $(1)/www
 	$(CP) ./htdocs/. $(1)/www/
 	$(CP) ./root/. $(1)/
+	chmod 0755 $(1)/etc/init.d/unisoc-wifi-sleep $(1)/etc/uci-defaults/98-unisoc-wifi-sleep $(1)/etc/hotplug.d/input/90-unisoc-wifi-sleep
+	chmod 0755 $(1)/etc/hotplug.d/power_supply/90-unisoc-wifi-sleep $(1)/etc/hotplug.d/extcon/90-unisoc-wifi-sleep
+	chmod 0755 $(1)/usr/libexec/unisoc-modem/wifi-sleep
 	chmod 0755 $(1)/etc/init.d/unisoc-battery-history $(1)/usr/libexec/unisoc-modem/battery-history
 	chmod 0755 $(1)/etc/init.d/unisoc-cpu-cores $(1)/usr/libexec/rpcd/unisoc-cpu-cores $(1)/usr/libexec/unisoc-modem/cpu-cores
 	chmod 0755 $(1)/etc/init.d/unisoc-cpu-idle $(1)/usr/libexec/rpcd/unisoc-cpu-idle $(1)/usr/libexec/unisoc-modem/cpu-idle
@@ -92,6 +95,8 @@ define Package/luci-app-t551m/postinst
 	/etc/init.d/unisoc-modem-ui start 2>/dev/null || true
 
 
+	/etc/init.d/unisoc-wifi-sleep enable
+	/etc/init.d/unisoc-wifi-sleep start
 	/etc/init.d/unisoc-traffic enable 2>/dev/null || true
 	/etc/init.d/unisoc-traffic start 2>/dev/null || true
 	/etc/init.d/unisoc-sms-forward enable 2>/dev/null || true
@@ -110,6 +115,8 @@ define Package/luci-app-t551m/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] || {
     if [ "$$1" = remove ]; then
+        /etc/init.d/unisoc-wifi-sleep stop
+        /etc/init.d/unisoc-wifi-sleep disable
         /usr/libexec/unisoc-modem/ttl-engine off || exit 1
         /etc/init.d/unisoc-ttl disable
     fi
@@ -123,6 +130,8 @@ define Package/luci-app-t551m/postrm
 	if [ "$$1" = remove ]; then
 		/etc/init.d/unisoc-modem-ui stop 2>/dev/null || true
 		/etc/init.d/unisoc-modem-ui disable 2>/dev/null || true
+		/etc/init.d/unisoc-wifi-sleep stop
+		/etc/init.d/unisoc-wifi-sleep disable
 		/etc/init.d/unisoc-traffic stop 2>/dev/null || true
 		/etc/init.d/unisoc-traffic disable 2>/dev/null || true
 		/etc/init.d/unisoc-sms-forward stop 2>/dev/null || true

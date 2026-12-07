@@ -564,6 +564,24 @@ const usb_cat = {
 	}
 };
 
+/* ---------- shared hotspot idle policy ---------- */
+const wifi_sleep = {
+    id:'wifi_sleep',label:L('Wi-Fi 休眠','Wi-Fi sleep'),
+    items:function() {
+        let s=ctx.sh_json('/usr/bin/ucode /usr/libexec/unisoc-modem/wifi-sleep get');
+        let labels=[L('5 分钟','5 minutes'),L('10 分钟（默认）','10 minutes (default)'),L('30 分钟','30 minutes'),L('1 小时','1 hour'),L('2 小时','2 hours'),L('不休眠','Never')];
+        return [{id:'minutes',type:s?.ok && s.supported ? 'choice':'info',label:L('Wi-Fi 休眠','Wi-Fi sleep'),
+            value:s?.ok && s.supported ? `${s.minutes}`:'--',reload:true,
+            options:map([5,10,30,60,120,0],(n,i)=>({value:`${n}`,label:labels[i]})),
+            note:L('使用电池且无人连接时关闭热点，按电源键唤醒。接电不休眠；手动关闭的热点不会开启。','Sleep on battery when no clients are connected; press Power to wake. External power prevents sleep; manually disabled hotspots stay off.')}];
+    },
+    set:function(id,value) {
+        if(id!='minutes' || !match(''+value,/^(0|5|10|30|60|120)$/))return 'Invalid Wi-Fi sleep time';
+        let r=ctx.sh_json('/usr/bin/ucode /usr/libexec/unisoc-modem/wifi-sleep set '+value);
+        return r?.ok ? null : L('休眠设置保存失败','Unable to save sleep settings');
+    }
+};
+
 /* ---------- about ---------- */
 
 const about = {
@@ -595,6 +613,6 @@ return [ network, {id:'apn',parent:'network',label:L('接入点 APN','Access poi
          { id: 'appmgr', label: L('应用管理', 'Apps'), view: 'apps' },
          ...(ctx.run('command -v bluetoothctl >/dev/null 2>&1') == 0
              ? [ { id: 'bluetooth', label: L('蓝牙', 'Bluetooth'), view: 'bluetooth' } ] : []),
-         charge, notify, ...(has_sound ? [ sound ] : []), screen, usb_cat, system_cat, traffic_records, about ];
+         wifi_sleep, charge, notify, ...(has_sound ? [ sound ] : []), screen, usb_cat, system_cat, traffic_records, about ];
 
 };

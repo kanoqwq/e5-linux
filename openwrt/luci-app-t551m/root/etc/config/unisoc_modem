@@ -1,4 +1,5 @@
 config core 'main'
+	option wifi_sleep_minutes '10'
 	option at_backend 'custom'
 	option allow_roaming0 '0'
 	option allow_roaming1 '0'

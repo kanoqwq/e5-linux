@@ -24,6 +24,12 @@ FILES = ('usr/libexec/e5-screen-output', 'usr/libexec/e5-infoscreen/output-power
          'usr/libexec/e5-infoscreen/session', 'usr/libexec/t551m-screen-power', 'etc/init.d/e5-infoscreen',
          'etc/init.d/t551m-screen-power', 'usr/share/e5-infoscreen/www/app.js',
          'usr/share/e5-infoscreen/www/mobile.js')
+SLEEP_FILES=('usr/libexec/unisoc-modem/wifi-sleep','usr/libexec/unisoc-modem/wifi-sleep.uc',
+             'usr/libexec/unisoc-modem/wifi-sleep-input.uc','usr/share/unisoc-wifi-sleep/keys',
+             'etc/init.d/unisoc-wifi-sleep','etc/hotplug.d/input/90-unisoc-wifi-sleep',
+             'etc/hotplug.d/power_supply/90-unisoc-wifi-sleep','etc/hotplug.d/extcon/90-unisoc-wifi-sleep',
+             'etc/rc.d/S97unisoc-wifi-sleep','etc/rc.d/K01unisoc-wifi-sleep')
+FILES+=SLEEP_FILES+('usr/share/e5-infoscreen/settings.uc',)
 BOOT = b'unchanged screen-only boot fixture'
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--profile', choices=('e5', 't551m', 't512n', 'lym10k', 'm8',
@@ -72,6 +78,8 @@ with tempfile.TemporaryDirectory(prefix='e5-screen-output-delivery-') as tempora
         put(root, 'etc/e5-infoscreen/wallpapers/desktop.png', b'user wallpaper')
         put(root, 'etc/e5-infoscreen/plugins/own/main.js', b'user app')
         stage(root, profile=PROFILE)
+    for name in SLEEP_FILES:(old/name).unlink()
+    put(old,'usr/share/e5-infoscreen/settings.uc',b'// prior screen settings\n')
     (old / FILES[0]).unlink(); (old / FILES[1]).unlink()
     old_session = (Path(__file__).parent / 'reference/session-before-output').read_bytes()
     put(old, FILES[2], old_session)
@@ -103,6 +111,7 @@ with tempfile.TemporaryDirectory(prefix='e5-screen-output-delivery-') as tempora
     record = json.loads(journal.read_text()); record['status'] = 'rolling_back'; atomic_json(journal, record)
     with engine.lock():
         assert engine.recover()['status'] == 'rolled_back'
+    assert all(not (live/name).exists() for name in SLEEP_FILES)
     assert not (live / FILES[0]).exists() and not (live / FILES[1]).exists()
     assert (live / FILES[2]).read_bytes() == old_session
     assert (live / FILES[6]).read_bytes() == old_app

@@ -257,6 +257,27 @@ def stage(root, profile=None):
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes((HERE / source).read_bytes().replace(b'\r\n', b'\n'))
         dest.chmod(0o755)
+    # Screen-only updates must carry the shared idle policy as well as its UI.
+    # All configuration remains user-owned; the backend supplies the 10-minute
+    # default on upgrades without replaying consumed uci-defaults scripts.
+    app = HERE.parents[2] / 'openwrt/luci-app-t551m/root'
+    for name in ('usr/libexec/unisoc-modem/wifi-sleep',
+                 'usr/libexec/unisoc-modem/wifi-sleep.uc',
+                 'usr/libexec/unisoc-modem/wifi-sleep-input.uc',
+                 'usr/share/unisoc-wifi-sleep/keys',
+                 'etc/init.d/unisoc-wifi-sleep',
+                 'etc/hotplug.d/input/90-unisoc-wifi-sleep',
+                 'etc/hotplug.d/power_supply/90-unisoc-wifi-sleep',
+                 'etc/hotplug.d/extcon/90-unisoc-wifi-sleep'):
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((app/name).read_bytes().replace(b'\r\n',b'\n'))
+        target.chmod(0o644 if name.startswith('usr/share/') or name.endswith('.uc') else 0o755)
+    if __import__('os').name != 'nt':
+        for name in ('S97unisoc-wifi-sleep','K01unisoc-wifi-sleep'):
+            target=root/'etc/rc.d'/name
+            target.parent.mkdir(parents=True,exist_ok=True)
+            if not target.is_symlink() and not target.exists():target.symlink_to('../init.d/unisoc-wifi-sleep')
     # Apply the existing board-owned browser scale during shared/screen-only
     # staging too; installing a generic session must not discard that setting.
     if profile in ('yuanhang41s', 'changxing60'):

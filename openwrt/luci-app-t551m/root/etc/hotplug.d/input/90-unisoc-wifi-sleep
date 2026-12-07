@@ -1,0 +1,2 @@
+#!/bin/sh
+ubus -t 1 send unisoc.wifi-input '{}' 2>/dev/null || true

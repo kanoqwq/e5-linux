@@ -5,6 +5,7 @@ import * as ubus from 'ubus';
 import * as core from './traffic-core.uc';
 import * as csv from './traffic-csv.uc';
 import * as policy from './traffic-policy.uc';
+import * as traffic_alert from './traffic-alert.uc';
 
 const BASE = getenv('MU300_TRAFFIC_DIR') || '/etc/unisoc-modem/traffic';
 const RUN = getenv('MU300_TRAFFIC_RUN') || '/run/unisoc-modem-traffic';
@@ -12,6 +13,7 @@ const NET = getenv('MU300_TRAFFIC_SYS') || '/sys/class/net';
 const BUS = getenv('MU300_TRAFFIC_BUS') || 'unisoc.traffic';
 const CARD = getenv('MU300_TRAFFIC_CARD') || '/sys/module/sipc_wwan/parameters/card';
 const boot = trim(fs.readfile('/proc/sys/kernel/random/boot_id') || '');
+let alerts;
 fs.mkdir('/etc/unisoc-modem', 448);
 fs.mkdir(BASE, 448); fs.mkdir(RUN, 448);
 function read_json(path) {
@@ -93,6 +95,7 @@ function checkpoint(force) {
     }
     atomic(RUN + '/view.json', view(now, active_slot()));
     for (let slot in [0,1]) atomic(RUN + '/view-sim' + slot + '.json', view(now, slot));
+    alerts?.changed();
 }
 function sample(force) {
     let now = time();
@@ -207,6 +210,7 @@ const obj = bus.publish(BUS, {
     flush: { call: function(req) { sample(true); return { ok: !storage_error }; } }
 });
 if (!obj) die('Traffic service already running or publish failed\n');
+alerts=traffic_alert.attach(bus,BUS,slot=>view(time(),slot),active_slot);
 sample(true);
 // Reuse the accounting tick; never block ubus on a modem restart.
 let policy_job;

@@ -2,6 +2,7 @@
 'require view';
 'require mu300.common as M';
 'require mu300.network-performance as NetworkPerformance';
+'require mu300.wifi-sleep as WifiSleep';
 
 return view.extend({
 	load: function() { return L.resolveDefault(M.callUsbGet(), {}); },
@@ -65,9 +66,11 @@ return view.extend({
 		this.wire();
 		this.paint();
 		this._networkPerformance = NetworkPerformance.mount(root);
+		this._wifiSleep = WifiSleep.mount(root);
 		return root;
 	},
-	unload: function() { if (this._networkPerformance) this._networkPerformance.dispose(); },
+	unload: function() {
+        if (this._wifiSleep) this._wifiSleep.dispose(); if (this._networkPerformance) this._networkPerformance.dispose(); },
 	q: function(id) { return this.root.querySelector('#mud-usb-' + id); },
 	paint: function() {
 		var s = this.state || {};
