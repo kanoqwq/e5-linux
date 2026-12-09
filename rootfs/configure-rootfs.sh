@@ -106,7 +106,7 @@ bash "$HERE/e5-chroot.sh" '
     # it restores the cap_net_raw on ping and links e5-next-boot/mobile-data/e5-at into
     # /usr/local/bin, which is what makes `sudo e5-next-boot android` work.
     for s in e5-vendor e5-cp_diskserver e5-refnotify \
-             e5-net-bridge e5-sipc-wwan \
+             e5-net-bridge e5-sipc-wwan e5-modem-log@slog_nr e5-modem-log@slog_phy \
              e5-regdb-load e5-telnetd e5-gadget-guard e5-usb-watch e5-fixups; do
         systemctl --root=/ enable $s.service >/dev/null 2>&1 || echo "warn: $s enable failed"
     done

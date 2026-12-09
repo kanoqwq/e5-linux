@@ -20,6 +20,9 @@
 
 'use strict';
 
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 return function(ctx) {
 
 const L = (zh, en) => ({ zh, en });
@@ -573,10 +576,10 @@ const wifi_sleep = {
         return [{id:'minutes',type:s?.ok && s.supported ? 'choice':'info',label:L('Wi-Fi 休眠','Wi-Fi sleep'),
             value:s?.ok && s.supported ? `${s.minutes}`:'--',reload:true,
             options:map([5,10,30,60,120,0],(n,i)=>({value:`${n}`,label:labels[i]})),
-            note:L('使用电池且无人连接时关闭热点，按电源键唤醒。接电不休眠；手动关闭的热点不会开启。','Sleep on battery when no clients are connected; press Power to wake. External power prevents sleep; manually disabled hotspots stay off.')}];
+            note:L('使用电池且无人连接时关闭热点，亮屏即唤醒。接电不休眠；手动关闭的热点不会开启。','Sleep on battery when no clients are connected; waking the screen restores Wi-Fi. External power prevents sleep; manually disabled hotspots stay off.')}];
     },
     set:function(id,value) {
-        if(id!='minutes' || !match(''+value,/^(0|5|10|30|60|120)$/))return 'Invalid Wi-Fi sleep time';
+        if(id!='minutes' || !whole(''+value,/^(0|5|10|30|60|120)$/))return 'Invalid Wi-Fi sleep time';
         let r=ctx.sh_json('/usr/bin/ucode /usr/libexec/unisoc-modem/wifi-sleep set '+value);
         return r?.ok ? null : L('休眠设置保存失败','Unable to save sleep settings');
     }

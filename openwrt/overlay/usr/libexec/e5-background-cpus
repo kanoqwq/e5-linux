@@ -1,5 +1,8 @@
 #!/usr/bin/ucode
 // Placement only: preserve CPU hotplug, governors, frequency and IRQ policy.
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import * as fs from 'fs';
 import { cursor } from 'uci';
 const root=getenv('E5_CPU_SYSROOT') || '';
@@ -11,7 +14,7 @@ let lowest=null, cpus=[];
 for(let dir in fs.glob(root+'/sys/devices/system/cpu/cpu[0-9]*') || []) {
     if(trim(fs.readfile(dir+'/online') || '')=='0')continue;
     let value=trim(fs.readfile(dir+'/cpu_capacity') || '');
-    if(!match(value,/^[1-9][0-9]*$/))continue;
+    if(!whole(value,/^[1-9][0-9]*$/))continue;
     let capacity=+value;
     if(lowest==null || capacity<lowest) {lowest=capacity;cpus=[];}
     if(capacity==lowest)push(cpus,replace(dir,/.*\/cpu/,''));

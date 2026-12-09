@@ -21,6 +21,8 @@ with tempfile.TemporaryDirectory() as tmp:
             assert elf[:6]==b'\x7fELF\x02\x01' and int.from_bytes(elf[18:20],'little')==183
         assert (root/'usr/share/e5/voice-routes.json').is_file()
         assert (root/'usr/libexec/e5-infoscreen/output-power').read_bytes().startswith(b'#!/usr/bin/ucode')
+        assert "bus?.event('unisoc.wifi-wake'" in (root/'usr/libexec/e5-infoscreen/output-power').read_text()
+        assert (root/'usr/share/unisoc-wifi-sleep/keys').read_text().strip() == 'display'
         session=(root/'usr/libexec/e5-infoscreen/session').read_text()
         scale={'yuanhang41s':'2.0','changxing60':'1.25'}.get(profile)
         if scale: assert session.count('--scale='+scale)==1

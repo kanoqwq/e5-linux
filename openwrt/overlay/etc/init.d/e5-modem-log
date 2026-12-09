@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+# The native spool driver creates these nodes. procd owns blocking readers and
+# restarts one only when it exits (for example while the CP is restarting).
+START=23
+STOP=08
+USE_PROCD=1
+
+start_service() {
+    for channel in slog_nr slog_phy; do
+        procd_open_instance "$channel"
+        procd_set_param command /bin/dd "if=/dev/$channel" of=/dev/null bs=4096
+        procd_set_param respawn 3600 2 0
+        procd_close_instance
+    done
+}

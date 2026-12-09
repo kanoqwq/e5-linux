@@ -17,7 +17,7 @@ let category=filter(categories,c=>c.id=='wifi_sleep')[0];
 if(!category || category.label.zh!='Wi-Fi 休眠')die('missing screen settings entry');
 let item=category.items()[0];
 if(item.type!='choice' || item.value!='10' || length(item.options)!=6)die('invalid default/options');
-if(index(item.note.zh,'电源键')<0)die('missing E5 power-key-only hint');
+if(index(item.note.zh,'亮屏即唤醒')<0)die('missing E5 screen-wake hint');
 for(let n in ['5','10','30','60','120','0']) {
     if(category.set('minutes',n)!=null || category.items()[0].value!=n)die('screen shared set/readback failed');
 }

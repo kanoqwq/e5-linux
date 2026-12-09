@@ -398,6 +398,7 @@ printf "127.0.0.1\tlocalhost\n\n::1\tlocalhost ip6-localhost ip6-loopback\nff02:
 printf "E5\n" > $R/etc/hostname
 
 cp -a /in/overlay/. $R/
+chmod 0755 $R/etc/init.d/e5-modem-log
 [ -s $R/lib/preinit/31_unisoc_fast_boot ] || { echo "Missing fast-boot preinit policy" >&2; exit 1; }
 chmod 0755 $R/etc/uci-defaults/95-disable-ap-uapsd
 if [ "$CONTAINERS" = 1 ]; then
@@ -463,11 +464,12 @@ rm -f $R/etc/rc.d/*pulseaudio
 # (the cage package'"'"'s own kiosk service: cog on http://localhost/, which is LuCI,
 # shown at every boot before the info screen'"'"'s session takes the panel)
 rm -f $R/etc/rc.d/*cage
-for s in e5-hw e5-vendor e5-modemd e5-sipc-wwan e5-telnetd e5-boot-ok e5-sms-notify e5-charge unisoc-battery e5-apn-auto e5-network-recovery e5-mm-state e5-luci e5-audio e5-voice-audio e5-hfp e5-bt bluetoothd dbus modemmanager e5-usb-watch ttyd $screen; do
+for s in e5-hw e5-vendor e5-modemd e5-modem-log e5-sipc-wwan e5-telnetd e5-boot-ok e5-sms-notify e5-charge unisoc-battery e5-apn-auto e5-network-recovery e5-mm-state e5-luci e5-audio e5-voice-audio e5-hfp e5-bt bluetoothd dbus modemmanager e5-usb-watch ttyd $screen; do
     n=$(sed -n "s/^START=//p" $R/etc/init.d/$s)
     ln -sf ../init.d/$s $R/etc/rc.d/S$n$s
 done
 ln -sf ../init.d/e5-modemd $R/etc/rc.d/K09e5-modemd
+ln -sf ../init.d/e5-modem-log $R/etc/rc.d/K08e5-modem-log
 ln -sf ../init.d/unisoc-battery $R/etc/rc.d/K08unisoc-battery
 # no kernel of its own
 rm -rf $R/lib/modules/* $R/boot

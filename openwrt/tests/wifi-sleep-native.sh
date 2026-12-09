@@ -2,6 +2,8 @@
 set -eu
 base=/tmp/wifi-sleep-test
 mkdir -p "$base/root/sys/class/power_supply/battery" "$base/root/proc/sys/kernel/random" "$base/config" "$base/run" /var/run/ubus
+mkdir -p "$base/root/usr/share/unisoc-wifi-sleep"
+if [ -f /sleep-keys ]; then cp /sleep-keys "$base/root/usr/share/unisoc-wifi-sleep/keys"; fi
 printf Battery > "$base/root/sys/class/power_supply/battery/type"
 printf boot-test > "$base/root/proc/sys/kernel/random/boot_id"
 printf '1000 0' > "$base/root/proc/uptime"
@@ -32,6 +34,8 @@ check() {
 }
 refresh() { ubus call unisoc.wifi-sleep refresh '{}' >/dev/null;sleep 1; }
 start
+if [ "${WIFI_SLEEP_TEST_CASE:-}" = screen ]; then . /tests/wifi-sleep-screen.sh; exit 0; fi
+if [ "${WIFI_SLEEP_TEST_CASE:-}" = wake-events ]; then . /tests/wifi-sleep-wake-events.sh; exit 0; fi
 if [ "${WIFI_SLEEP_TEST_CASE:-}" = faults ]; then . /tests/wifi-sleep-faults.sh; exit 0; fi
 if [ "${WIFI_SLEEP_TEST_CASE:-}" = stress ]; then . /tests/wifi-sleep-stress.sh; exit 0; fi
 if [ "${WIFI_SLEEP_TEST_CASE:-}" = power ]; then . /tests/wifi-sleep-power.sh; exit 0; fi

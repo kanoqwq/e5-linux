@@ -1,6 +1,9 @@
 // ModemManager owns call control. This adapter only maps its CLI operations
 // and states to the screen API; it never controls a call from a status poll.
 'use strict';
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import { readfile } from 'fs';
 
 return function(ctx) {
@@ -16,7 +19,7 @@ return function(ctx) {
 	function call_id(id) {
 		let s = `${id ?? ''}`;
 		if (substr(s, 0, length(PATH)) == PATH) s = substr(s, length(PATH));
-		return match(s, /^[0-9]+$/) ? s : null;
+		return whole(s, /^[0-9]+$/) ? s : null;
 	}
 	function sim() { let card = trim(readfile('/sys/module/sipc_wwan/parameters/card') ?? '0') == '1' ? 1 : 0; return { card, name: `SIM${card + 1}` }; }
 	function list() {
@@ -47,7 +50,7 @@ return function(ctx) {
 	}
 	function dial(number, card) {
 		number = `${number ?? ''}`;
-		if (!match(number, /^\+?[0-9*#]{3,32}$/))
+		if (!whole(number, /^\+?[0-9*#]{3,32}$/))
 			return { ok: false, stage: 'validate', error: 'Invalid number' };
 		if (card != null && card !== 0 && card !== 1 && card !== '0' && card !== '1')
 			return { ok: false, stage: 'validate', error: 'Invalid SIM card' };
@@ -69,7 +72,7 @@ return function(ctx) {
 	}
 	function dtmf(id, tone) {
 		id = call_id(id);
-		if (id == null || type(tone) != 'string' || !match(tone, /^[0-9*#]$/))
+		if (id == null || type(tone) != 'string' || !whole(tone, /^[0-9*#]$/))
 			return { ok: false, stage: 'validate', error: 'Invalid call ID or DTMF digit' };
 		// Address this exact call; ModemManager validates ACTIVE and selects its SIM.
 		// Never retry a tone: an uncertain result must not enter a digit twice.

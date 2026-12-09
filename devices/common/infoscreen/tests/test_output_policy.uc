@@ -2,18 +2,21 @@
 import { readfile } from 'fs';
 let source = readfile(ARGV[0]);
 source = substr(source, index(source, 'let action ='));
-let policy = loadstring('return function(ARGV, readfile, system, exit, warn, cursor) { ' + source + ' };', {raw_mode:true})();
+let policy = loadstring('return function(ARGV, readfile, system, exit, warn, cursor, connect) { ' + source + ' };', {raw_mode:true})();
 function check(ok, why) { if (!ok) die(why); }
 function run(action, socket, result, enabled, profile, ready, brightness) {
-    let calls = [], code = null;
+    let calls = [], events = [], code = null;
     try {
         policy([action], path => path == '/etc/e5/device-profile' ? profile :
                path == '/sys/class/display/dispc0/device/output_power_ready' ? (ready ?? '1') : socket,
                (command, timeout) => { push(calls, {command, timeout}); return result; },
                value => die('EXIT:' + value), text => {},
-               () => ({get: (config, section, key) => key == 'brightness' ? brightness : enabled}));
+               () => ({get: (config, section, key) => key == 'brightness' ? brightness : enabled}),
+               () => ({event:(name, data)=>push(events,{name,data})}));
     } catch (e) { code = int(match(e.message, /EXIT:([0-9]+)/)?.[1]); }
-    return {calls, code};
+    check(length(events) == (action == 'on' ? 1 : 0), 'Only screen-on publishes Wi-Fi wake, independent of DRM readiness');
+    if (length(events)) check(events[0].name == 'unisoc.wifi-wake' && events[0].data.source == 'screen', 'Wrong Wi-Fi wake event');
+    return {calls, events, code};
 }
 for (let action in ['on','off']) {
     for (let result in [0,3,1,-14,-1,127]) {

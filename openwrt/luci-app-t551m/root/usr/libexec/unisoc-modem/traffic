@@ -1,4 +1,7 @@
 #!/usr/bin/ucode
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import * as fs from 'fs';
 import * as uloop from 'uloop';
 import * as ubus from 'ubus';
@@ -59,14 +62,14 @@ function snapshot(slot) {
     // Keep its historical device key and first port's generation for ledgers.
     let name = slot == 1 ? 'sipa_eth8' : 'sipa_eth0';
     let idx = trim(fs.readfile(NET + '/' + name + '/ifindex') || '');
-    if (!match(idx, /^[0-9]+$/)) return null;
+    if (!whole(idx, /^[0-9]+$/)) return null;
     let rx = 0, tx = 0;
     for (let offset = 0; offset < 8; offset++) {
         let path = NET + '/sipa_eth' + (slot * 8 + offset);
         if (!fs.stat(path)) continue;
         let r = trim(fs.readfile(path + '/statistics/rx_bytes') || '');
         let t = trim(fs.readfile(path + '/statistics/tx_bytes') || '');
-        if (!match(r, /^[0-9]+$/) || !match(t, /^[0-9]+$/)) return null;
+        if (!whole(r, /^[0-9]+$/) || !whole(t, /^[0-9]+$/)) return null;
         rx += int(r); tx += int(t);
     }
     let sample = { device: name, boot: boot, ifindex: int(idx), rx, tx };

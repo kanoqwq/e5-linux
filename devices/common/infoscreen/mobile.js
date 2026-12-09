@@ -494,7 +494,9 @@ window.T551M = (() => {
     }
     function finishUnlock() {
         console.log('t551m-screen: unlocked');
+        const wasLocked = screenLocked;
         screenLocked = false;
+        if (wasLocked) post('wifi-wake');
         gesture = null;
         el('mobile-lockscreen').hidden = true;
         document.body.classList.remove('screen-locked');

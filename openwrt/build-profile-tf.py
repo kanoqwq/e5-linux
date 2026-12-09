@@ -86,6 +86,10 @@ def main():
         link = root / 'etc/rc.d' / name
         if not link.is_symlink() or os.readlink(link) != '../init.d/e5-modemd' or not link.is_file():
             raise ValueError('CP assert recovery service is not enabled: ' + name)
+    for name in ('S23e5-modem-log', 'K08e5-modem-log'):
+        link = root / 'etc/rc.d' / name
+        if not link.is_symlink() or os.readlink(link) != '../init.d/e5-modem-log' or not link.is_file():
+            raise ValueError('CP log drain service is not enabled: ' + name)
     helpers = {}
     for n, target in (('logdw', 'opt/e5/bin/logdw'), ('e5-vibrate', 'usr/bin/e5-vibrate'),
                       ('e5-ctl-raw', 'opt/e5/e5-ctl-raw'), ('e5-modemd', 'usr/sbin/e5-modemd'),

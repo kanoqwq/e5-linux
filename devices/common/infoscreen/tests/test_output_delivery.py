@@ -23,7 +23,7 @@ stage = runpy.run_path(str(TOP / 'devices/common/infoscreen/stage.py'))['stage']
 FILES = ('usr/libexec/e5-screen-output', 'usr/libexec/e5-infoscreen/output-power',
          'usr/libexec/e5-infoscreen/session', 'usr/libexec/t551m-screen-power', 'etc/init.d/e5-infoscreen',
          'etc/init.d/t551m-screen-power', 'usr/share/e5-infoscreen/www/app.js',
-         'usr/share/e5-infoscreen/www/mobile.js')
+         'usr/share/e5-infoscreen/www/mobile.js', 'usr/share/e5-infoscreen/api.uc')
 SLEEP_FILES=('usr/libexec/unisoc-modem/wifi-sleep','usr/libexec/unisoc-modem/wifi-sleep.uc',
              'usr/libexec/unisoc-modem/wifi-sleep-input.uc','usr/share/unisoc-wifi-sleep/keys',
              'etc/init.d/unisoc-wifi-sleep','etc/hotplug.d/input/90-unisoc-wifi-sleep',
@@ -93,6 +93,8 @@ with tempfile.TemporaryDirectory(prefix='e5-screen-output-delivery-') as tempora
     put(old, FILES[6], old_app)
     old_mobile = b'// previous shell startup behavior fixture\n'
     put(old, FILES[7], old_mobile)
+    old_api = b'// previous API without screen-unlock Wi-Fi wake\n'
+    put(old, 'usr/share/e5-infoscreen/api.uc', old_api)
     stage(new, profile=PROFILE)  # repeated preparation is safe
     session = (new / FILES[2]).read_text()
     assert session.count('--scale=' + SCALE) == 1 if SCALE else '--scale=' not in session
@@ -116,6 +118,7 @@ with tempfile.TemporaryDirectory(prefix='e5-screen-output-delivery-') as tempora
     assert (live / FILES[2]).read_bytes() == old_session
     assert (live / FILES[6]).read_bytes() == old_app
     assert (live / FILES[7]).read_bytes() == old_mobile
+    assert (live / 'usr/share/e5-infoscreen/api.uc').read_bytes() == old_api
     delta(old, new, 'screen-old', 'screen-output', live, tmp)
     shutil.copytree(new, third, symlinks=True)
     p = third / FILES[1]; p.write_bytes(p.read_bytes() + b'\n// subsequent update fixture\n')

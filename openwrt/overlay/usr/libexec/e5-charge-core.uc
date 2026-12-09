@@ -1,5 +1,8 @@
 // Existing charger-manager/AW322xx policy, with native file/UCI operations.
 // Does not change JEITA, voltage/current limits, low-battery or thermal policy.
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import * as fs from 'fs';
 import { cursor } from 'uci';
 export function controller(root,config) {
@@ -14,7 +17,7 @@ export function controller(root,config) {
         let c=cursor(config), enabled=cfg(c,'enabled','0'), full=cfg(c,'full_once','0');
         let start=cfg(c,'start','70'), stop=cfg(c,'stop','80');
         if(!(enabled in ['0','1']) || !(full in ['0','1']) ||
-           !match(start,/^[0-9]{1,3}$/) || !match(stop,/^[0-9]{1,3}$/) ||
+           !whole(start,/^[0-9]{1,3}$/) || !whole(stop,/^[0-9]{1,3}$/) ||
            +start>100 || +stop>100 || +stop<1)die('e5-charge: invalid saved limits\n');
         // Preserve the historical gap repair for an old manually written config.
         start=+start;stop=+stop;if(start>=stop)start=stop-5;
@@ -41,7 +44,7 @@ export function controller(root,config) {
     }
     function tick() {
         let s=settings(), raw=rd(bat+'/capacity');
-        if(!match(raw,/^[0-9]{1,3}$/) || +raw>100)die('e5-charge: battery capacity unavailable\n');
+        if(!whole(raw,/^[0-9]{1,3}$/) || +raw>100)die('e5-charge: battery capacity unavailable\n');
         let cap=+raw, want=stopped;
         if(s.full) {
             want=0;

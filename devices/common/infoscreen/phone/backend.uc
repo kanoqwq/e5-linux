@@ -1,4 +1,7 @@
 'use strict';
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import { readfile, writefile, rename } from 'fs';
 const CONTACTS = '/etc/e5/contacts.json';
 const AUDIO = '/run/e5-voice-audio';
@@ -92,7 +95,7 @@ return function(ctx) {
 			let saved = [];
 			for (let c in list) {
 				let name = trim(`${c?.name ?? ''}`), number = `${c?.number ?? ''}`;
-				if (length(name) > 40 || !match(number, /^\+?[0-9*#]{3,32}$/))
+				if (length(name) > 40 || !whole(number, /^\+?[0-9*#]{3,32}$/))
 					return fail({ ok: false, error: 'Invalid contact name or number' }, 400);
 				push(saved, { name, number });
 			}

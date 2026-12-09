@@ -21,6 +21,7 @@
 //   GET  /api/identity       IMEI, ICCID, IMSI, own number -- when the page asks
 //   POST /api/wifi           {"on": true|false}
 //   POST /api/backlight      {"level": 0-255, "save": true|false}
+//   POST /api/wifi-wake      screen unlock; only restores auto-sleep ownership
 //   POST /api/wan-reconnect
 //   POST /api/key            {"key": ..., "code": ..., "keyCode": ...}  (key log)
 //   GET  /api/bluetooth      the adapter and devices;  POST /api/bluetooth {"action", ...}
@@ -34,6 +35,9 @@
 // The identities of the SIM and the device (own number, IMEI, ICCID, IMSI)
 // are returned by /api/identity alone, which the page calls when asked to
 // show them.
+
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
 
 import { readfile, writefile, popen, open, stat, glob, lsdir, lstat } from 'fs';
 import { connect } from 'ubus';
@@ -402,7 +406,7 @@ function usb_host_macs() {
 	for (let path in glob('/sys/kernel/config/usb_gadget/*/configs/*/*/host_addr')) {
 		// Some configfs versions include a C terminator after the 17-byte MAC.
 		let mac = lc(substr(trim(readfile(path) ?? ''), 0, 17));
-		if (match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/))
+		if (whole(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/))
 			usbHostMacs[mac] = true;
 	}
 	return usbHostMacs;
@@ -616,7 +620,7 @@ function temperatures() {
 		if (!name)
 			continue;
 		let raw = read_trim(z + '/temp');
-		let temp = raw != null && match(raw, /^-?[0-9]+$/) ? +raw / 1000.0 : null;
+		let temp = raw != null && whole(raw, /^-?[0-9]+$/) ? +raw / 1000.0 : null;
 		if (temp != null && (temp < -40 || temp >= 150))
 			temp = null;
 		push(zones, { zone: name, temp,
@@ -632,7 +636,7 @@ function temperatures() {
 	for (let name, temp in by_type) {
 		if (temp == null)
 			continue;
-		if (match(name, /^(big7|mid6|core[0-5]|cluster)-thmzone$/))
+		if (whole(name, /^(big7|mid6|core[0-5]|cluster)-thmzone$/))
 			if (values.cpu == null || temp > values.cpu)
 				values.cpu = temp;
 		if (name in ['lte-thmzone', 'nr15-thmzone', 'nr12-thmzone'])
@@ -757,7 +761,7 @@ function sms_list() {
 }
 
 function sms_delete(id) {
-    if (!match(`${id}`,/^[0-9]+$/)) return false;
+    if (!whole(`${id}`,/^[0-9]+$/)) return false;
     // Same local-pool deletion as LuCI; SIM deletion remains an explicit web action.
     return ubus_call('mu300dash','sms_delete',{id:`${id}`,sim:'0'})?.ok ?? false;
 }
@@ -769,7 +773,7 @@ function sms_send(number, text, card) {
 	text = `${text ?? ''}`;
 	if (!stat(SMS_TOOL))
 		return { ok: false, error: 'sending is not available (no e5-sms)' };
-	if (!match(number, /^\+?[0-9 -]{3,24}$/))
+	if (!whole(number, /^\+?[0-9 -]{3,24}$/))
 		return { ok: false, error: 'bad number' };
 	if (text == '' || length(text) > 4000)
 		return { ok: false, error: text == '' ? 'no text' : 'text too long' };
@@ -909,7 +913,7 @@ function cell_locks(line) {
 function read_kv(path) {
 	let r = {};
 	for (let line in split(readfile(path) ?? '', '\n')) {
-		let m = match(line, /^([A-Z_]+)='?([^']*)'?$/);
+		let m = whole(line, /^([A-Z_]+)='?([^']*)'?$/);
 		if (m)
 			r[m[1]] = m[2];
 	}
@@ -925,7 +929,7 @@ function thermal() {
 			continue;
 		if (z.zone == 'soc-thmzone')
 			return { temp: z.temp, zone: z.zone };
-		if (match(z.zone, /^(thm[0-3]phy|big7|mid6|core[0-5]|cluster|gpu|mm|lte|nr15|nr12)-thmzone$/) &&
+		if (whole(z.zone, /^(thm[0-3]phy|big7|mid6|core[0-5]|cluster|gpu|mm|lte|nr15|nr12)-thmzone$/) &&
 		    (hot == null || z.temp > hot.temp))
 			hot = { temp: z.temp, zone: z.zone };
 	}
@@ -1032,7 +1036,7 @@ const API_VERSION = 2;
 const WWW = '/usr/share/e5-infoscreen/www';
 const PLUGINS = WWW + '/plugins';
 
-function notice_valid(id) { return match(`${id ?? ''}`, /^[A-Za-z0-9_-]{1,64}$/) != null; }
+function notice_valid(id) { return whole(`${id ?? ''}`, /^[A-Za-z0-9_-]{1,64}$/) != null; }
 function notice_normalize(plugin, n) {
 	if (type(n) != 'object' || !notice_valid(n.id)) return null;
 	return { plugin, id: `${n.id}`, title: n.title ?? '', body: `${n.body ?? ''}`,
@@ -1091,7 +1095,7 @@ function make_ctx(ns) {
 function plugin_manifests() {
 	let out = [];
 	for (let id in (lsdir(PLUGINS) ?? [])) {
-		if (!match(id, /^[a-z0-9][a-z0-9_-]*$/))
+		if (!whole(id, /^[a-z0-9][a-z0-9_-]*$/))
 			continue;
 		let m;
 		try {
@@ -1139,7 +1143,7 @@ function plugin_category(m) {
 				let v = (d.type == 'toggle') ? (value ? '1' : '0') : `${value}`;
 				if (d.type == 'number' && (+v < d.min || +v > d.max)) return 'out of range';
 				// the plugin's uci config is created on its first setting
-				if (!match(u[0], /^[a-z0-9_-]+$/)) return 'bad uci config name';
+				if (!whole(u[0], /^[a-z0-9_-]+$/)) return 'bad uci config name';
 				if (!stat(`/etc/config/${u[0]}`)) writefile(`/etc/config/${u[0]}`, '');
 				let c = cursor();
 				if (c.get(u[0], u[1]) == null) c.set(u[0], u[1], 'settings');
@@ -1195,7 +1199,7 @@ function query_args(qs) {
 // backend.uc returns function(ctx) -> { "GET /path": function(req) ... }; a
 // handler returns an object (sent as JSON), or { status, type, body }
 function plugin_request(env, id, rest, body) {
-	if (!match(id, /^[a-z0-9][a-z0-9_-]*$/))
+	if (!whole(id, /^[a-z0-9][a-z0-9_-]*$/))
 		return reply_json(404, { error: 'no such plugin' });
 	if (rest == '/_notify' && env.REQUEST_METHOD == 'POST') {
 		let found = false;
@@ -1276,7 +1280,7 @@ function devices() {
 }
 
 function device_action(mac, action) {
-	if (!match(mac ?? '', /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/))
+	if (!whole(mac ?? '', /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/))
 		return 'bad MAC';
 	let fw = cursor(), name = block_rule(mac);
 	if (action == 'block') {
@@ -1404,14 +1408,14 @@ function set_backlight(level, save) {
 const BT_STATE = '/tmp/run/e5-bt';
 
 function bt_mac_ok(m) {
-	return match(m ?? '', /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/) != null;
+	return whole(m ?? '', /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/) != null;
 }
 
 // "Device <MAC> <name>" lines -> { MAC: name }
 function bt_list(filter) {
 	let out = {};
 	for (let line in split(sh(`bluetoothctl devices ${filter ?? ''} 2>/dev/null`) ?? '', '\n')) {
-		let m = match(line, /^Device ([0-9A-F:]{17}) ?(.*)$/);
+		let m = whole(line, /^Device ([0-9A-F:]{17}) ?(.*)$/);
 		if (m) out[m[1]] = m[2];
 	}
 	return out;
@@ -1570,11 +1574,11 @@ global.handle_request = function(env) {
 		}
 		if (!post && path == '/network-job') {
 			let a=query_args(env.QUERY_STRING ?? '');
-			if ((a.slot != '0' && a.slot != '1') || !match(a.id ?? '',/^[0-9a-f]{32}$/))
+			if ((a.slot != '0' && a.slot != '1') || !whole(a.id ?? '',/^[0-9a-f]{32}$/))
 				return reply_json(400,{ok:false,error:'Invalid network job'});
 			return reply_json(200,ubus_call('mu300dash',a.service=='sim'?'sim_status':'lock_status',a) ?? {ok:false,state:'error',error:'Network service unavailable'});
 		}
-		let sm = match(path, /^\/settings\/([a-z0-9:_-]+)$/);
+		let sm = whole(path, /^\/settings\/([a-z0-9:_-]+)$/);
 		if (sm) {
 			let c = category(sm[1]);
 			if (!c || !c.items)
@@ -1605,7 +1609,7 @@ global.handle_request = function(env) {
 		if (post && path == '/plugins-remove') {
 			// (installing is LuCI's: 服务 -> 信息屏应用, where a file can be uploaded)
 			let id = read_body(env).id ?? '';
-			if (!match(id, /^[a-z0-9][a-z0-9_-]*$/))
+			if (!whole(id, /^[a-z0-9][a-z0-9_-]*$/))
 				return reply_json(400, { ok: false, error: 'bad id' });
 			let out = sh(`/usr/libexec/e5-infoscreen/plugin remove ${id} 2>&1`) ?? '';
 			let ok = match(out, /^removed /) != null;
@@ -1615,7 +1619,7 @@ global.handle_request = function(env) {
 			return reply_json(200, store(match(env.QUERY_STRING ?? '', /(^|&)refresh=1/) != null));
 		if (post && path == '/store-install') {
 			let id = read_body(env).id ?? '';
-			if (!match(id, /^[a-z0-9][a-z0-9_-]*$/))
+			if (!whole(id, /^[a-z0-9][a-z0-9_-]*$/))
 				return reply_json(400, { ok: false, error: 'bad id' });
 			let out = sh(`/usr/libexec/e5-infoscreen/plugin get ${id} 2>&1`) ?? '';
 			let ok = match(out, /installed /) != null;
@@ -1623,7 +1627,7 @@ global.handle_request = function(env) {
 		}
 		if (!post && path == '/plugins')
 			return reply_json(200, { api_version: API_VERSION, plugins: plugin_manifests() });
-		let pm = match(path, /^\/plugins\/([^\/]+)(\/.*)?$/);
+		let pm = whole(path, /^\/plugins\/([^\/]+)(\/.*)?$/);
 		if (pm)
 			return plugin_request(env, pm[1], pm[2] ?? '', post ? read_body(env) : null);
 		if (post && path == '/at') {
@@ -1642,6 +1646,10 @@ global.handle_request = function(env) {
 			return reply_json(200, { key: wifi_config().key });
 		if (post && path == '/wifi')
 			return reply_json(200, { ok: set_wifi(!!read_body(env).on) });
+		if (post && path == '/wifi-wake') {
+			bus ??= connect(null, 1);
+			return reply_json(200, { ok: !!bus?.event('unisoc.wifi-wake', {source:'unlock'}) });
+		}
 		if (post && path == '/backlight')
 		{
 			let b = read_body(env);

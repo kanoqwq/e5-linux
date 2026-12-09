@@ -1,6 +1,9 @@
 // Native E5 snapshot, adapted from the MU300/liuwang97 backport.
 // ModemManager remains the sole owner of network, calls, SMS and URCs.
 // No AT access, shell commands, configuration writes or private credentials.
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import * as fs from 'fs';
 import * as nl from 'nl80211';
 import * as rt from 'rtnl';
@@ -15,9 +18,9 @@ const ROOT = getenv('MU300_DASH_SYSROOT') || '';
 const CONFIG = getenv('MU300_DASH_CONFIG') || '/etc/config';
 function rd(path) { return trim(fs.readfile(ROOT + path) || ''); }
 function obj(path) { try { return json(rd(path)); } catch(e) { return null; } }
-function num(v) { return v != null && match(''+v, /^-?[0-9]+(\.[0-9]+)?$/) ? +v : null; }
+function num(v) { return v != null && whole(''+v, /^-?[0-9]+(\.[0-9]+)?$/) ? +v : null; }
 function text(v) { return v == null || v === '' ? null : replace(''+v,/[\r\n]/g,''); }
-function device(v) { return type(v)=='string' && v!='.' && v!='..' && match(v,/^[A-Za-z0-9_.:-]{1,15}$/) ? v : null; }
+function device(v) { return type(v)=='string' && v!='.' && v!='..' && whole(v,/^[A-Za-z0-9_.:-]{1,15}$/) ? v : null; }
 function exists(p) { return fs.stat(ROOT+p)!=null; }
 function executable(p) { return fs.access(ROOT+p,'x')==true; }
 export function sim_state(slot) {
@@ -37,7 +40,7 @@ let equipment_job=null;
 function equipment(atd,slots) {
     let dir='/run/unisoc-modem-equipment', boot_id=rd('/proc/sys/kernel/random/boot_id');
     let valid=boot_id!='' && rd(dir+'/boot_id')==boot_id;
-    let values=map(['0','1'],n=>valid && match(rd(dir+'/imei'+n),/^[0-9]{15}$/)?rd(dir+'/imei'+n):null);
+    let values=map(['0','1'],n=>valid && whole(rd(dir+'/imei'+n),/^[0-9]{15}$/)?rd(dir+'/imei'+n):null);
     let stamp=fs.stat(ROOT+dir+'/attempt')?.mtime, age=stamp==null?null:time()-stamp;
     if(atd && boot_id!='' && !equipment_job && (values[0]==null || (slots=='2' && values[1]==null)) &&
        (!valid || age==null || age<0 || age>=60)) {
@@ -71,7 +74,7 @@ export function power() {
         if(!battery &&
            (name=='battery' || name=='sc27xx-fgu' || kind=='Battery') &&
            rd(p+'/present')!='0') {
-            let raw=rd(p+'/capacity'), cap=match(raw,/^[0-9]+$/)?+raw:null;
+            let raw=rd(p+'/capacity'), cap=whole(raw,/^[0-9]+$/)?+raw:null;
             if(cap!=null && cap>=0 && cap<=100)battery=p;
         }
         if(name in ['usb','ac','bq256xx-charger'] || match(kind,/^(USB|Mains)/)) {
@@ -104,19 +107,19 @@ function wifi_status(c,runtime) {
 function mm_cache() {
     let cache=obj('/run/e5-mm-state/state.json');
     if(cache?.boot_id!=rd('/proc/sys/kernel/random/boot_id') ||
-       !match(''+cache?.pid,/^[1-9][0-9]*$/) || !exists('/proc/'+cache.pid))return {};
+       !whole(''+cache?.pid,/^[1-9][0-9]*$/) || !exists('/proc/'+cache.pid))return {};
     return cache;
 };
 const metric_jobs={};
 function valid_mac(mac) {
-    return !!match(mac,/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) &&
+    return !!whole(mac,/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) &&
         !(int(substr(mac,0,2),16)&1) && mac!='00:00:00:00:00:00';
 };
 function metrics(rows,dev) {
     let missing=filter(rows,r=>r.signal==null || !r.tx || !r.rx);
-    if(!length(missing) || !match(dev,/^[A-Za-z0-9_.-]{1,15}$/))return;
+    if(!length(missing) || !whole(dev,/^[A-Za-z0-9_.-]{1,15}$/))return;
     let index=rd('/sys/class/net/'+dev+'/ifindex');
-    if(!match(index,/^[0-9]+$/))return;
+    if(!whole(index,/^[0-9]+$/))return;
     const key=dev+'-'+index;
     let cache=obj('/run/unisoc-wifi-metrics/'+key+'.json'), stamp=clock(true);
     let age=stamp[0]+stamp[1]/1000000000.0-(num(cache?.ts) ?? -5);
@@ -127,7 +130,7 @@ function metrics(rows,dev) {
             let signal=num(v[1]);
             if(row.signal==null && signal!=null && signal>=-127 && signal<0)row.signal=signal;
             for(let k,idx in {tx:2,rx:3})
-                if(!row[k] && type(v[idx])=='string' && match(v[idx],/^[0-9]+(\.[0-9]+)? Mbit\/s$/) && +split(v[idx],' ')[0]>0)
+                if(!row[k] && type(v[idx])=='string' && whole(v[idx],/^[0-9]+(\.[0-9]+)? Mbit\/s$/) && +split(v[idx],' ')[0]>0)
                     row[k]=v[idx];
         }
     } else if(!metric_jobs[key]) {
@@ -171,7 +174,7 @@ function clients(dev,bus,leases) {
 };
 export function conntrack() {
     let raw=rd('/proc/sys/net/netfilter/nf_conntrack_count');
-    let scalar=match(raw,/^[0-9]+$/)?+raw:null;
+    let scalar=whole(raw,/^[0-9]+$/)?+raw:null;
     if(scalar!=null)return scalar;
     // Older kernels may expose only the table. Count it in bounded chunks,
     // as wc -l did, rather than allocating a potentially huge connection table.
@@ -193,8 +196,8 @@ export function info(slot) {
     const c=cursor(CONFIG), bus=connect(null,2), now=time();
     function cfg(k,d) { return c.get('unisoc_modem','main',k) || d; }
     let iface=cfg('data_interface','wan'), iface6=cfg('data_interface_v6','wan6');
-    let wan=match(iface,/^[A-Za-z0-9_]{1,32}$/)?call(bus,'network.interface.'+iface,'status'):{};
-    let wan6=match(iface6,/^[A-Za-z0-9_]{1,32}$/)?call(bus,'network.interface.'+iface6,'status'):{};
+    let wan=whole(iface,/^[A-Za-z0-9_]{1,32}$/)?call(bus,'network.interface.'+iface,'status'):{};
+    let wan6=whole(iface6,/^[A-Za-z0-9_]{1,32}$/)?call(bus,'network.interface.'+iface6,'status'):{};
     let data_slot=rd('/sys/module/sipc_wwan/parameters/card');
     let traffic_slot=slot in ['0','1']?slot:data_slot in ['0','1']?data_slot:null;
     let mobile=device(wan.l3_device || wan.device || cfg('data_device','sipa_eth0'));
@@ -300,7 +303,7 @@ const workers={};
 function age(path) { let s=fs.stat(ROOT+path); return s?.size>0?time()-s.mtime:-1; }
 function owner(dir) {
     let pid=rd(dir+'/pid');
-    return match(pid,/^[1-9][0-9]*$/) && exists('/proc/'+pid) &&
+    return whole(pid,/^[1-9][0-9]*$/) && exists('/proc/'+pid) &&
         !!match(join(' ',split(rd('/proc/'+pid+'/cmdline'),'\x00')),/unisoc-modem\/cell/);
 };
 export function status(slot,cells) {

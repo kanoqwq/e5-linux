@@ -1,0 +1,13 @@
+[Unit]
+Description=E5 CP log drain (%i)
+After=e5-vendor.service
+
+[Service]
+ExecStart=/bin/dd if=/dev/%i of=/dev/null bs=4096
+Restart=always
+RestartSec=2
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target

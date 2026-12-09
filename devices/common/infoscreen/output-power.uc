@@ -1,7 +1,11 @@
 #!/usr/bin/ucode
 // Event-triggered policy; the native helper only transports the Wayland RPC.
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import { readfile } from 'fs';
 import { cursor } from 'uci';
+import { connect } from 'ubus';
 
 let action = ARGV[0];
 if (action != 'on' && action != 'off' && action != 'session') exit(2);
@@ -12,9 +16,16 @@ if (action == 'session') {
     // nested backlight helper then cannot wait on a Wayland RPC before exec.
     if (trim(readfile(runtime + '/display') ?? '')) exit(1);
     let saved = cursor().get('e5-infoscreen', 'main', 'brightness') ?? '120';
-    if (!match(saved, /^[0-9]+$/)) exit(2);
+    if (!whole(saved, /^[0-9]+$/)) exit(2);
     let level = min(255, int(saved));
     exit(system(`/usr/libexec/t551m-screen-power set ${level}`, 4000) == 0 ? 0 : 1);
+}
+// Every panel wake restores only our automatically sleeping hotspot. Publish
+// before the DRM checks: backlight-only panels and older kernels also wake.
+// Sending an event does not wait for netifd or make display recovery depend on it.
+if (action == 'on') {
+    let bus = connect(null, 1);
+    bus?.event('unisoc.wifi-wake', {source:'screen'});
 }
 // Session brightness restoration applies to every panel, including backlight-
 // only boards. Only the on/off DRM RPC requires this hardware capability.
@@ -27,7 +38,7 @@ if (enabled == '0') exit(0);
 if (trim(readfile('/sys/class/display/dispc0/device/output_power_ready') ?? '') != '1') exit(0);
 let display = trim(readfile(runtime + '/display') ?? '');
 if (!display) exit(0); // no compositor session, including early boot
-if (!match(display, /^wayland-[A-Za-z0-9_.-]+$/)) {
+if (!whole(display, /^wayland-[A-Za-z0-9_.-]+$/)) {
     warn('Invalid info-screen compositor socket\n');
     exit(1);
 }

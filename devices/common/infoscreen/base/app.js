@@ -753,12 +753,14 @@ const LOCK_WINDOW = 2000;
 let lastPower = -Infinity;
 
 function setLocked(on) {
+    const wasLocked = locked;
 	locked = on;
 	if (on) {
 		setBlank(true);
 		post('vibrate', { ms: 80 });
 	} else {
 		setBlank(false);
+		if (wasLocked) post('wifi-wake');
 		toast(t('unlocked'));
 	}
 	applyTouch();

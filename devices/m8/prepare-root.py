@@ -78,6 +78,13 @@ def prepare(base, root, defaults, profile='m8'):
                                           'usr/libexec/', 'usr/sbin/', 'usr/bin/', 'sbin/', 'bin/'))
             put(name, source_bytes(p),
                 0o755 if executable else 0o644)
+    # Repacking from a sanitized older base must enable newly added services,
+    # just as build-rootfs.sh does for a freshly constructed base.
+    for name in ('S23e5-modem-log', 'K08e5-modem-log'):
+        link = root / 'etc/rc.d' / name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to('../init.d/e5-modem-log')
     put('etc/config/network', "config interface 'loopback'\n option device 'lo'\n option proto 'static'\n option ipaddr '127.0.0.1'\n option netmask '255.0.0.0'\n\nconfig device\n option name 'br-lan'\n option type 'bridge'\n option bridge_empty '1'\n\nconfig interface 'lan'\n option device 'br-lan'\n option proto 'static'\n option ipaddr '192.168.9.1'\n option netmask '255.255.255.0'\n")
     put('etc/config/system', "config system\n option hostname 'OpenWrt'\n option timezone 'CST-8'\n option zonename 'Asia/Shanghai'\n")
     put('etc/config/wireless', '')

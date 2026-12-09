@@ -1,6 +1,9 @@
 // Shared update state for the overview notification and Settings -> System.
 'use strict';
 
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 return function(ctx) {
 const fs = require('fs');
 const RUN = '/tmp/run/e5-infoscreen';
@@ -8,7 +11,7 @@ const JOB = '/usr/libexec/e5-infoscreen/update-job';
 const LOCK = RUN + '/update-job.lock';
 
 function newer(a, b) {
-	if (!match(a ?? '', /^[0-9]+(\.[0-9]+)*$/) || !match(b ?? '', /^[0-9]+(\.[0-9]+)*$/))
+	if (!whole(a ?? '', /^[0-9]+(\.[0-9]+)*$/) || !whole(b ?? '', /^[0-9]+(\.[0-9]+)*$/))
 		return false;
 	let x = split(a, '.'), y = split(b, '.');
 	let count = length(x) > length(y) ? length(x) : length(y);
@@ -27,7 +30,7 @@ function state() {
 	let adaptation = ctx.read_trim('/usr/share/e5-infoscreen/ADAPTATION');
 	let compatible = !adaptation || latest?.adaptation == adaptation;
 	let pid = ctx.read_trim(`${LOCK}/pid`);
-	let cmd = pid && match(pid, /^[0-9]+$/) ? fs.readfile(`/proc/${pid}/cmdline`) : null;
+	let cmd = pid && whole(pid, /^[0-9]+$/) ? fs.readfile(`/proc/${pid}/cmdline`) : null;
 	let running = cmd != null && index(cmd, JOB) >= 0;
 	let queued = +(ctx.read_trim(`${LOCK}/queued-at`) ?? 0);
 	running = running || (ctx.read_trim(`${LOCK}/token`) != null && queued > time() - 30);

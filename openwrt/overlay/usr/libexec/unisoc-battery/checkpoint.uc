@@ -3,6 +3,9 @@
 // Original charged writes time(NULL), 8 bytes at 10500, every 15000000 us.
 // LK reads that last-alive timestamp as shutdown_rtc_time, then resets it at
 // boot. Missing the heartbeat makes a long runtime look like a long shutdown.
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import * as fs from 'fs';
 
 export const checkpoint_interval_ms = 15000;
@@ -31,7 +34,7 @@ export function native_record_matches(record, bootargs) {
         little(record, 0, 4) != 0x5a5aa5a5 || type(bootargs) != 'string') return false;
     let fields = {};
     for (let token in split(split(bootargs, chr(0))[0], /\s+/)) {
-        const m = match(token, /^charge\.(shutdown_rtc_time|charge_cycle|basp|total_mah)=(-?[0-9]+)$/);
+        const m = whole(token, /^charge\.(shutdown_rtc_time|charge_cycle|basp|total_mah)=(-?[0-9]+)$/);
         if (!m) continue;
         if (m[1] in fields) return false;
         fields[m[1]] = int(m[2]);
@@ -78,7 +81,7 @@ export function start_checkpoint() {
             // Match the RTC used by FGU calibration, without changing either
             // the system or hardware clock. No SOC/learning/NV field is written.
             const raw = fs.readfile('/sys/class/rtc/rtc0/since_epoch');
-            const now = raw && match(trim(raw), /^[0-9]+$/) ? int(trim(raw)) : null;
+            const now = raw && whole(trim(raw), /^[0-9]+$/) ? int(trim(raw)) : null;
             let reason = 'open_failed';
             file = fs.open(path, 'r+');
             if (file) {

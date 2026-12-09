@@ -26,6 +26,9 @@
 // is a success; a failure is tried again twice, 10 and 30 s later.
 'use strict';
 
+// Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
+function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
+
 import { popen, readfile, writefile, unlink, open, stat } from 'fs';
 import { cursor } from 'uci';
 
@@ -74,7 +77,7 @@ function sms_id(p) {
 	let id = `${p}`;
 	if (substr(id, 0, length(SMS_PATH)) == SMS_PATH)
 		id = substr(id, length(SMS_PATH));
-	return match(id, /^[0-9]+$/) ? +id : null;
+	return whole(id, /^[0-9]+$/) ? +id : null;
 }
 
 function sms_get(id) {
