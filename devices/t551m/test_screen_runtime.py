@@ -2,6 +2,7 @@
 import copy
 import ctypes
 import http.server
+import io
 import importlib.util
 import json
 import os
@@ -15,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 HERE=Path(__file__).resolve().parents[1]/'common/infoscreen/native'
 TOP=HERE.parents[3]
@@ -120,14 +122,21 @@ class Runtime(unittest.TestCase):
 [ "$E5_TEST_UCI_FAIL" != 1 ] || exit 2
 case "$3" in
  e5-audio) printf "%s\\n" "e5-audio.other.call_volume='15'" "e5-audio.main.call_volume='4'";;
- e5-plugin-phone) printf "%s\\n" "e5-plugin-phone.main.ring_sound='0'" "e5-plugin-phone.main.ring_vibrate='0'" "e5-plugin-phone.main.ring_screen='0'" "e5-plugin-phone.main.ring_tone='beep'";;
+ e5-plugin-phone)
+  [ "$E5_TEST_LEGACY" = 1 ] || printf "%s\\n" "e5-plugin-phone.main.ring_sound='1'" "e5-plugin-phone.main.ring_vibrate='1'" "e5-plugin-phone.main.ring_screen='1'" "e5-plugin-phone.main.ring_tone='call'"
+  section=settings; [ "$E5_TEST_LEGACY" != 1 ] || section=main
+  printf "%s\\n" "e5-plugin-phone.$section.ring_sound='0'" "e5-plugin-phone.$section.ring_vibrate='0'" "e5-plugin-phone.$section.ring_screen='0'" "e5-plugin-phone.$section.ring_tone='beep'";;
 esac
 ''')
             uci.chmod(0o755)
-            for failure in (False,True):
+            for failure,legacy in ((False,False),(False,True),(True,False)):
                 subprocess.run([str(self.bt),'config-error' if failure else 'config'],check=True,timeout=5,
                     env={**os.environ,'PATH':str(binary)+':'+os.environ['PATH'],
-                         'E5_NATIVE_ROOT':tmp,'E5_TEST_UCI_FAIL':'1' if failure else '0'})
+                         'E5_NATIVE_ROOT':tmp,'E5_TEST_UCI_FAIL':'1' if failure else '0',
+                         'E5_TEST_LEGACY':'1' if legacy else '0'})
+
+    def test_ringing_waits_for_saved_settings(self):
+        subprocess.run([str(self.bt),'ring-settings'],check=True,timeout=5)
 
     def test_transient_audio_retry_requires_trusted_live_call(self):
         subprocess.run([str(self.bt),'retry'],check=True,timeout=5)
@@ -242,7 +251,7 @@ esac
             stream,head=ws(path='/events');self.assertIn(b'200 OK',head);events=stream.makefile('rb')
             initial=json.loads(events.readline().removeprefix(b'data: '));self.assertEqual(initial['calls'],[]);self.assertEqual(events.readline(),b'\n')
             objects[modem][voice]['Calls']=GLib.Variant('ao',[call])
-            props={'State':GLib.Variant('u',4),'StateReason':GLib.Variant('u',3),'Direction':GLib.Variant('u',1),'SimSlot':GLib.Variant('u',2),'Number':GLib.Variant('s','test')}
+            props={'State':GLib.Variant('u',4),'StateReason':GLib.Variant('u',3),'Direction':GLib.Variant('u',1),'SimSlot':GLib.Variant('u',2),'Number':GLib.Variant('s','10010')}
             objects[call]={callif:props}
             connection.emit_signal(None,modem,'org.freedesktop.DBus.Properties','PropertiesChanged',GLib.Variant('(sa{sv}as)',(voice,{'Calls':GLib.Variant('ao',[call])},[])))
             wait(lambda:state().get('calls') and state()['calls'][0]['card']==1)
@@ -253,7 +262,26 @@ esac
                 if line.startswith(b'data: '):
                     pushed=json.loads(line[6:])
                     if pushed['calls']:break
-            self.assertEqual(pushed['calls'][0]['card'],1);events.close();stream.close()
+            self.assertEqual(pushed['calls'][0]['card'],1)
+            # Consume the actual native SSE envelope through the production
+            # relay and real ucode recorder. status.json has a different shape.
+            forwarding=runpy.run_path(str(TOP/'openwrt/luci-app-t551m/root/usr/libexec/unisoc-modem/call-notify'))
+            recorder=forwarding['History']()
+            history=self.root/'history';history.mkdir()
+            actual_run=subprocess.run
+            def record(argv,**kwargs):
+                return actual_run(['docker','run','--rm','-i','--network','none','--platform','linux/arm64',
+                    '--user',f'{os.getuid()}:{os.getgid()}',
+                    '-v',f'{TOP}:/repo:ro','-v',f'{history}:/etc/e5',
+                    '-v',f'{TOP}/openwrt/overlay/usr/share/e5/call-history.uc:/usr/share/e5/call-history.uc:ro',
+                    'u30pro-rootfs:25.12.5','ucode','/repo/openwrt/overlay/usr/libexec/e5-call-history'],**kwargs)
+            def record_frame(value):
+                wire=io.BytesIO(b'data: '+json.dumps(value).encode()+b'\n\n')
+                normalized=list(forwarding['e5_events'](wire))
+                self.assertEqual(len(normalized),1)
+                self.assertTrue(normalized[0]['observer_session'])
+                with patch('subprocess.run',side_effect=record):recorder.observe(normalized[0])
+            record_frame(pushed)
             connection.call_sync('org.freedesktop.DBus','/org/freedesktop/DBus','org.freedesktop.DBus','ReleaseName',GLib.Variant('(s)',('org.freedesktop.ModemManager1',)),None,0,2000,None)
             wait(lambda:not state()['observer_ready']);self.assertEqual(state()['calls'][0]['state'],'active')
             connection.call_sync('org.freedesktop.DBus','/org/freedesktop/DBus','org.freedesktop.DBus','RequestName',GLib.Variant('(su)',('org.freedesktop.ModemManager1',0)),None,0,2000,None)
@@ -262,6 +290,17 @@ esac
             props['State']=GLib.Variant('u',7)
             connection.emit_signal(None,call,'org.freedesktop.DBus.Properties','PropertiesChanged',GLib.Variant('(sa{sv}as)',(callif,{'State':GLib.Variant('u',7)},[])))
             wait(lambda:state()['calls']==[])
+            for _ in range(24):
+                line=events.readline()
+                if not line.startswith(b'data: '):continue
+                final=json.loads(line[6:])
+                if final['audio']['observer_ready'] and not final['calls']:break
+            else:self.fail('No final call event received')
+            record_frame(final)
+            recorded=json.loads((history/'call-history.json').read_text())['records']
+            self.assertEqual(len(recorded),1)
+            self.assertEqual((recorded[0]['card'],recorded[0]['number'],recorded[0]['result']),(1,'10010','answered'))
+            events.close();stream.close()
             self.assertTrue(all(m=='GetManagedObjects' for m in snapshots))
 
             direct='/org/freedesktop/ModemManager1/Call/3'

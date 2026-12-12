@@ -54,6 +54,21 @@ int main(int argc, char **argv) {
         return 0;
     }
     App a = {0};
+    if (!strcmp(argv[1], "ring-settings")) {
+        a.valid = true;
+        a.ring_sound = a.ring_vibrate = true;
+        a.calls = json_tokener_parse("[{\"id\":\"1\",\"state\":\"ringing-in\"}]");
+        ring(&a);
+        assert(!a.sound && !a.vibration && !a.ring_timer && !a.next_ring);
+        a.ring_config_ready = true;
+        a.ring_sound = a.ring_vibrate = false;
+        ring(&a);
+        assert(!a.sound && !a.vibration);
+        assert(a.ring_timer);
+        g_source_remove(a.ring_timer);
+        json_object_put(a.calls);
+        return 0;
+    }
     if (!strcmp(argv[1], "retry")) {
         a.calls = json_object_new_array();
         a.hardware_ready = a.valid = true;

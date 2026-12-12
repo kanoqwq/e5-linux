@@ -23,6 +23,9 @@ def main():
     live={'calls':[],'contacts':[],'sim':{'card':0},'wake':True,
           'audio':{'available':True,'active':True,'speaker':False,'muted':False}}
     posts=[];errors=[]
+    history=[dict(number='123450',card=1,direction='incoming',result='missed',started=1700000000,duration=0),
+             dict(number='10010',card=0,direction='outgoing',result='answered',started=1700000100,duration=62),
+             dict(number='',card=None,direction='incoming',result='interrupted',started=1700000200,duration=None)]
     class Handler(SimpleHTTPRequestHandler):
         def log_message(self,*args):pass
         def reply(self,data):
@@ -33,6 +36,7 @@ def main():
             path=urlsplit(self.path).path
             if path=='/api/status':return self.reply(state)
             if path in ('/api/plugins/phone/live','/api/plugins/phone/status'):return self.reply(live)
+            if path=='/api/plugins/phone/history':return self.reply({'records':history})
             if path=='/api/plugins':return self.reply({'plugins':[{'id':'phone','name':'Phone','entry':'index.html'}]})
             if path.startswith('/api/'):return self.reply({})
             return super().do_GET()
@@ -109,8 +113,46 @@ def main():
                 # The frame green key must reach the dialler too, rather than
                 # being swallowed by the shell's "open Phone" shortcut.
                 state['screen'].update(lock_enabled=False,touch=True)
+                live['contacts']=[dict(name='<b>Alice</b>',number='123450')]
                 page.evaluate('last.screen='+json.dumps(state['screen'])+';T551M.status(last);openApp({id:"phone",name:"Phone",entry:"index.html"})')
                 frame.locator('#dial').wait_for(state='visible')
+                page.wait_for_timeout(450)
+                before=len(posts)
+                frame.locator('#history-open').click()
+                frame.locator('.history-row').first.wait_for()
+                assert frame.locator('.history-row').count()==3
+                assert frame.locator('.history-row').first.locator('strong').inner_text()=='<b>Alice</b>'
+                assert frame.locator('.history-row b').count()==0,'contact name inserted as HTML'
+                assert frame.locator('.history-row').last.is_disabled()
+                assert not any(p.endswith('/call') for p,b in posts[before:]),'opening history dialed a call'
+                frame.locator('.history-row').first.click()
+                assert frame.locator('#number').inner_text()=='123450'
+                assert frame.locator('#sim-2').get_attribute('aria-pressed')=='true'
+                assert not any(p.endswith('/call') for p,b in posts[before:]),'picking history dialed a call'
+                dispatch('frame','Backspace')
+                page.wait_for_timeout(180)  # Preserve the physical-key duplicate suppression.
+                # Return navigation does not erase the prepared number.
+                frame.locator('#history-open').click()
+                frame.locator('.history-row').first.wait_for()
+                dispatch('frame','Escape')
+                frame.locator('#dial').wait_for(state='visible')
+                live['contacts']=[dict(name='张三',number='123450'),dict(name='中国联通',number='10010')]
+                frame.locator('body').evaluate('async()=>{await read();}')
+                # Touch/keyboard history remains usable on the smaller keypad displays.
+                page.set_viewport_size({'width':240,'height':320})
+                history.extend([{**history[1],'number':str(100000+i)} for i in range(20)])
+                frame.locator('#history-open').click()
+                frame.locator('.history-row').first.wait_for()
+                frame.locator('.history-row').nth(22).wait_for(state='attached')
+                assert frame.locator('#history-list').evaluate('el=>el.clientHeight>40 && el.scrollHeight>el.clientHeight')
+                screenshots=TOP/'out/screenshots';screenshots.mkdir(parents=True,exist_ok=True)
+                page.screenshot(path=str(screenshots/'phone-history-240x320.png'))
+                page.set_viewport_size({'width':320,'height':480})
+                page.screenshot(path=str(screenshots/'phone-history-320x480.png'))
+                frame.locator('#history-back').click()
+                page.set_viewport_size({'width':320,'height':480})
+                # Reset just the test number before the established dial-key checks.
+                frame.locator('body').evaluate("()=>{setNumber('');}")
                 for digit in '12345':dispatch('frame',digit)
                 before=sum(p.endswith('/call') for p,b in posts)
                 dispatch('frame','F13')

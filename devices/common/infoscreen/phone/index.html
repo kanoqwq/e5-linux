@@ -7,7 +7,10 @@
 <link rel="stylesheet" href="phone.css">
 </head>
 <body>
-<header class="heading"><strong data-text="phone">电话</strong><span id="connection" class="connection" aria-live="polite"></span></header>
+<header class="heading"><button id="history-back" aria-label="返回拨号" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></button><strong id="phone-title" data-text="phone">电话</strong><span id="connection" class="connection" aria-live="polite"></span><span id="history-count" class="connection" hidden></span><button id="history-open" data-text="history">通话记录</button></header>
+<section id="history-panel" class="history-panel" hidden>
+ <div id="history-list" class="history-list" aria-live="polite"></div>
+</section>
 <div id="feedback" class="feedback" role="status" hidden></div>
 <div id="call-choices" class="call-choices" hidden></div>
 <section id="call-card" class="call-card" hidden>

@@ -1,0 +1,35 @@
+--- a/drivers/unisoc_platform/net/sipa_v3/sipa_eth.c
++++ b/drivers/unisoc_platform/net/sipa_v3/sipa_eth.c
+@@ -115,14 +115,13 @@
+ 		return NETDEV_TX_OK;
+ 	}
+ 
+-	/* The synthetic header needs private, sufficiently large headroom. */
+-	if (skb->mac_header == skb->network_header) {
+-		ret = skb_cow_head(skb, ETH_HLEN);
+-		if (unlikely(ret)) {
+-			stats->tx_dropped++;
+-			dev_kfree_skb_any(skb);
+-			return NETDEV_TX_OK;
+-		}
++	/* Checksum writes also need a private header on Ethernet packets. */
++	ret = skb_cow_head(skb, skb->mac_header == skb->network_header ?
++			   ETH_HLEN : 0);
++	if (unlikely(ret)) {
++		stats->tx_dropped++;
++		dev_kfree_skb_any(skb);
++		return NETDEV_TX_OK;
+ 	}
+ 
+ 	netid = pdata->netid;
+--- a/drivers/unisoc_platform/net/sipa_v3/sipa_skb_recv.c
++++ b/drivers/unisoc_platform/net/sipa_v3/sipa_skb_recv.c
+@@ -162,7 +162,7 @@
+ 					   DMA_BIDIRECTIONAL);
+ 	if (dma_mapping_error(receiver->dev, skb_mem->dma_addr)) {
+ 		dev_err(receiver->dev, "sipa alloc mem dma map err\n");
+-		kfree(skb_mem);
++		devm_kfree(receiver->dev, skb_mem);
+ 		__free_pages(page, order);
+ 		return;
+ 	}

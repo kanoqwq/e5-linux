@@ -115,6 +115,7 @@ def main():
         '-v', f'{TOP / "out/openwrt"}:/modem:ro',
         '-v', f'{a.wifi_apks.resolve()}:/wifi-sae:ro',
         '-v', f'{a.iwinfo_apks.resolve()}:/iwinfo-ap-scan:ro',
+        '-v', f'{TOP / "openwrt/upgrade-uhttpd.sh"}:/upgrade-uhttpd.sh:ro',
         '--entrypoint', '/bin/sh', a.apk_image, '-ec',
         # Match the existing MU300 builder: transient index/download failures
         # retry in this staging tree, without restarting every model's package.
@@ -128,6 +129,7 @@ def main():
         'ucode /target/usr/libexec/unisoc-modem/limit-wifi-widths /target && '
         # Incremental builds must also add newly mandatory packages to old bases.
         'apk_retry --root /target update >/dev/null && '
+        'sh /upgrade-uhttpd.sh /target && '
         'apk_retry --root /target --no-scripts add dnsmasq-full ttyd luci-app-ttyd luci-i18n-ttyd-zh-cn luci-i18n-ttyd-tr iw-full '
         'python3-openssl ca-bundle rpcd-mod-ucode ucode-mod-fs ucode-mod-ubus ucode-mod-uci ucode-mod-uloop ucode-mod-rtnl ucode-mod-nl80211 && '
         'sh /target/usr/libexec/e5-ttyd-bind /target && '

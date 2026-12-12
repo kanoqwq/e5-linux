@@ -32,7 +32,10 @@ static int wait_card(int fd, unsigned int connector_id)
             drmVBlank blank = {0};
             blank.request.type = _DRM_VBLANK_RELATIVE |
                 ((unsigned int)i << _DRM_VBLANK_HIGH_CRTC_SHIFT);
-            blank.request.sequence = 1;
+            /* The next boundary alone can be almost immediate. Crossing two
+             * boundaries guarantees one full scanout regardless of our phase
+             * within the first refresh; leave the backlight dark until then. */
+            blank.request.sequence = 2;
             result = drmWaitVBlank(fd, &blank);
             break;
         }

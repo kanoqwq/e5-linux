@@ -305,6 +305,7 @@ docker run --rm --platform linux/arm64 \
     e5-openwrt-base:$VER /bin/sh -euc '
 mkdir -p /var/lock /var/run /tmp
 apk update >/dev/null
+sh /in/euicc-source/openwrt/upgrade-uhttpd.sh /
 apk add --allow-untrusted /in/block-mount-guarded.apk >/dev/null
 apk add e2fsprogs resize2fs >/dev/null
 # ModemManager first, from its local file (unsigned): its release is above the

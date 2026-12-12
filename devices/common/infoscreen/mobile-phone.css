@@ -2,6 +2,9 @@
    keys instead of compressing them below their two lines of text. */
 html { overflow-y:auto; overflow-x:hidden; scrollbar-width:none; }
 body { height:auto; min-height:100%; overflow:visible; padding:8px 14px; gap:6px; }
+/* Keep history navigation visible while only its rows scroll. */
+html.history-open { overflow:hidden; }
+html.history-open body { height:100%; min-height:0; overflow:hidden; }
 .heading { height:23px; }
 .sim-selector button { height:26px; }
 .number-area { height:42px; min-height:42px; padding:3px 0; gap:0; }

@@ -114,21 +114,30 @@ struct sipa_eth_init_data { int netid, src_id; };
 struct sipa_eth { struct sipa_eth_init_data *pdata; struct net_device_stats *stats; int state,nic_id; };
 struct net_device { struct sipa_eth *priv; const char *name; bool stopped; };
 struct iphdr { int protocol; }; struct ipv6hdr { int nexthdr; }; struct transport { __sum16 check; };
-static struct iphdr fake_ipv4;static struct ipv6hdr fake_ipv6;static struct transport tcp,udp;
+static struct iphdr fake_ipv4;static struct ipv6hdr fake_ipv6;
+static struct transport tcp,udp,shared_tcp,shared_udp;
+static struct transport *tcp_ptr=&tcp,*udp_ptr=&udp;
+static bool cloned,check_sibling;
 #define ip_hdr(s) (&fake_ipv4)
 #define ipv6_hdr(s) (&fake_ipv6)
-#define tcp_hdr(s) (&tcp)
-#define udp_hdr(s) (&udp)
+#define tcp_hdr(s) (tcp_ptr)
+#define udp_hdr(s) (udp_ptr)
 static int queue_lock, next_result, linearize_result, cow_result, recovery, freed;
 static void *netdev_priv(struct net_device *d){return d->priv;}
 static int skb_linearize(struct sk_buff *s){(void)s;return linearize_result;}
-static int skb_cow_head(struct sk_buff *s,unsigned n){if(cow_result)return cow_result;if(s->headroom<n)s->headroom=n;return 0;}
+static int skb_cow_head(struct sk_buff *s,unsigned n){
+ if(cow_result)return cow_result;
+ if(cloned){tcp=*tcp_ptr;udp=*udp_ptr;tcp_ptr=&tcp;udp_ptr=&udp;cloned=false;}
+ if(s->headroom<n)s->headroom=n;
+ return 0;
+}
 static unsigned skb_headroom(struct sk_buff *s){return s->headroom;}
 static void dev_kfree_skb_any(struct sk_buff *s){(void)s;freed++;}
 static void *skb_push(struct sk_buff *s,unsigned len){assert(s->headroom>=len);s->headroom-=len;s->len+=len;return s->padding;}
 static void skb_pull(struct sk_buff *s,unsigned len){s->headroom+=len;s->len-=len;}
 static int sipa_nic_tx(int nic,int src,int netid,struct sk_buff *s){
  (void)nic;(void)src;(void)netid;
+ if(check_sibling)assert(shared_tcp.check==0x1234 && shared_udp.check==0x5678);
  if(s->mac_header==s->network_header){
   for(int i=0;i<12;i++)assert(s->padding[i]==0);
   assert(((struct ethhdr *)s->padding)->h_proto==s->protocol);
@@ -145,13 +154,16 @@ int main(void) {
  struct sipa_eth eth={.pdata=&pdata,.stats=&stats,.state=DEV_ON};
  struct net_device dev={.priv=&eth,.name="test"};
  struct sk_buff skb={.len=100,.headroom=64};
+ for(int clone=0;clone<2;clone++)
  for(int ipv6=0;ipv6<2;ipv6++) for(int is_tcp=0;is_tcp<2;is_tcp++)
  for(int raw=0;raw<2;raw++) for(int partial=0;partial<2;partial++) {
   skb=(struct sk_buff){.len=100,.headroom=64,.network_header=raw?0:14,
    .protocol=ipv6?ETH_P_IPV6:ETH_P_IP,.ip_summed=partial?CHECKSUM_PARTIAL:0};
   memset(skb.padding,0xa5,sizeof(skb.padding));
   fake_ipv4.protocol=fake_ipv6.nexthdr=is_tcp?IPPROTO_TCP:IPPROTO_UDP;
-  tcp.check=0x1234;udp.check=0x5678;int previous_recovery=recovery;
+  tcp.check=shared_tcp.check=0x1234;udp.check=shared_udp.check=0x5678;
+  cloned=check_sibling=clone;tcp_ptr=clone?&shared_tcp:&tcp;udp_ptr=clone?&shared_udp:&udp;
+  int previous_recovery=recovery;
   for(int i=0;i<50;i++) {
    next_result=i&1?-EINPROGRESS:-EAGAIN;
    assert(sipa_eth_start_xmit(&skb,&dev)==NETDEV_TX_BUSY);
@@ -163,11 +175,15 @@ int main(void) {
   assert((is_tcp?tcp.check:udp.check)==(partial?0:(is_tcp?0x1234:0x5678)));
   assert(skb.len==(raw?114:100));
  }
- assert(stats.tx_packets==16 && stats.tx_bytes==1600 && !freed);
+ assert(stats.tx_packets==32 && stats.tx_bytes==3200 && !freed);
+ check_sibling=false;
  skb.len=100;skb.headroom=64;linearize_result=-ENOMEM;
  assert(sipa_eth_start_xmit(&skb,&dev)==NETDEV_TX_OK && freed==1 && stats.tx_dropped==1);
  linearize_result=0;cow_result=-ENOMEM;skb.mac_header=skb.network_header=0;
  assert(sipa_eth_start_xmit(&skb,&dev)==NETDEV_TX_OK && freed==2 && stats.tx_dropped==2);
+ skb.network_header=14;
+ assert(sipa_eth_start_xmit(&skb,&dev)==NETDEV_TX_OK && freed==3 && stats.tx_dropped==3);
+ skb.network_header=0;
  cow_result=0;skb.headroom=0;next_result=0;
  assert(sipa_eth_start_xmit(&skb,&dev)==NETDEV_TX_OK&&skb.len==114&&!skb.headroom);
  for(int error=1;error<=3;error++) {
@@ -177,7 +193,7 @@ int main(void) {
   assert(sipa_eth_start_xmit(&skb,&dev)==NETDEV_TX_OK);
   assert(freed==before_freed+1 && recovery==before_recovery && !dev.stopped);
  }
- puts("PASS: 16 protocol/header/checksum combinations, 50 retries each preserve geometry and checksum seed, balanced recovery and consumption");
+ puts("PASS: 32 clone/protocol/header/checksum combinations, 50 retries each preserve geometry and checksum seed, balanced recovery and consumption");
 }
 '''
 
@@ -344,8 +360,21 @@ def main():
                             '-fsanitize=address,undefined','-fno-pie','-no-pie',
                             str(source),'-o',str(executable)],check=True)
             subprocess.run([str(executable)],check=True)
+        # Prove the newly covered Ethernet-clone failure with the prior COW condition.
+        current_tx = function(sources['sipa_eth.c'],'sipa_eth_start_xmit')
+        broken_tx = current_tx.replace(
+            'ret = skb_cow_head(skb, skb->mac_header == skb->network_header ?\n\t\t\t   ETH_HLEN : 0);',
+            'ret = skb->mac_header == skb->network_header ? skb_cow_head(skb, ETH_HLEN) : 0;')
+        assert broken_tx != current_tx
+        source = root/'old-shared-header.c'
+        source.write_text(PRELUDE+TX_STUBS+broken_tx+TX_MAIN)
+        executable = source.with_suffix('')
+        subprocess.run(['cc','-std=gnu11','-Wall','-Werror',str(source),'-o',str(executable)],check=True)
+        result = subprocess.run([str(executable)],capture_output=True)
+        assert result.returncode != 0 and b'shared_tcp.check==0x1234' in result.stderr, result.stderr
+        print('PASS: prior Ethernet-clone checksum corruption reproduced')
         source = root/'old-backpressure.c'
-        source.write_text(PRELUDE+TX_STUBS+function(previous_tx,'sipa_eth_start_xmit')+TX_MAIN)
+        source.write_text(PRELUDE+TX_STUBS+function(previous_tx,'sipa_eth_start_xmit')+TX_MAIN.replace('clone<2','clone<1'))
         # The old function uses the shared flags variable; include its test
         # stand-in solely for this before/after executable comparison.
         source.write_text(source.read_text().replace('static int queue_lock,',

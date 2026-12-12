@@ -46,7 +46,7 @@ struct App {
         hardware_ready, bus_connecting, bt_retry_after_pcm;
     VoiceHardware *hardware;
     int band, volume;
-    bool ring_sound, ring_vibrate, ring_screen;
+    bool ring_sound, ring_vibrate, ring_screen, ring_config_ready;
     char *ring_tone;
     double headset_intent;
     Lease *lease;
@@ -393,6 +393,9 @@ static gboolean ring_tick(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 static void ring(App *a) {
+    /* Calls can arrive before the asynchronous settings read completes. */
+    if (!a->ring_config_ready)
+        return;
     bool ringing = false, live = false;
     if (a->valid)
         for (size_t i = 0; i < json_object_array_length(a->calls); i++) {
@@ -452,6 +455,7 @@ static void publish(App *a) {
         js(value, "error", a->route_error);
     json_object_object_add(value, "calls", json_object_get(a->calls));
     jb(value, "observer_ready", a->valid);
+    js(value, "observer_session", a->owner ? a->owner : "");
     json_object_object_add(value, "bluetooth",
                            a->bt_status ? json_object_get(a->bt_status) : json_object_new_object());
     jb(value, "route_pending", a->bt_working && !a->lease);
@@ -467,7 +471,7 @@ typedef struct {
     Json *settings;
     bool reload_config;
 } AudioJob;
-static char *uci_value(const char *text, const char *key) {
+static char *uci_value(const char *text, const char *section_name, const char *key) {
     char **lines = g_strsplit(text ? text : "", "\n", -1);
     char *out = NULL;
     for (unsigned i = 0; lines[i]; i++) {
@@ -476,8 +480,10 @@ static char *uci_value(const char *text, const char *key) {
             continue;
         *eq = 0;
         const char *name = strrchr(lines[i], '.');
-        const char *section = strstr(lines[i], ".main.");
-        if (name && section && section + 6 == name + 1 && !strcmp(name + 1, key)) {
+        const char *section = strchr(lines[i], '.');
+        if (name && section && name > section &&
+            (size_t)(name - section - 1) == strlen(section_name) &&
+            !strncmp(section + 1, section_name, name - section - 1) && !strcmp(name + 1, key)) {
             const char *v = eq + 1;
             size_t n = strlen(v);
             out =
@@ -526,7 +532,7 @@ static Json *config(GError **error) {
         json_object_put(out);
         return NULL;
     }
-    char *volume = uci_value(data, "call_volume");
+    char *volume = uci_value(data, "main", "call_volume");
     g_free(data);
     if (volume) {
         char *end;
@@ -544,7 +550,9 @@ static Json *config(GError **error) {
     const char *keys[] = {"ring_sound", "ring_screen", "ring_vibrate", "ring_tone"},
                *fields[] = {"sound", "screen", "vibrate", "tone"};
     for (unsigned i = 0; i < 4; i++) {
-        char *v = uci_value(data, keys[i]);
+        char *v = uci_value(data, "settings", keys[i]);
+        if (!v)
+            v = uci_value(data, "main", keys[i]); /* Legacy saved settings. */
         if (v) {
             if (i == 3)
                 js(out, fields[i], !strcmp(v, "beep") || !strcmp(v, "custom") ? v : "call");
@@ -638,6 +646,7 @@ static void audio_done(GObject *object, GAsyncResult *res, gpointer data) {
     } else if (settings)
         g_clear_pointer(&a->config_error, g_free);
     if (settings) {
+        a->ring_config_ready = true;
         a->volume = jint(settings, "volume", 15);
         a->ring_sound = jbool(settings, "sound", true);
         a->ring_screen = jbool(settings, "screen", true);

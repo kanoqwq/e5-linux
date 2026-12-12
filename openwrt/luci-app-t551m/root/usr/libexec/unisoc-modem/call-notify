@@ -153,6 +153,40 @@ class ModemOwner:
         return rows
 
 
+def e5_events(stream):
+    """Decode the native screen HTTP envelope, not the status.json file shape."""
+    while True:
+        line = stream.readline(262145)
+        if not line or len(line) > 262144:
+            return
+        if not line.startswith(b'data: '):
+            continue
+        frame = json.loads(line[6:])
+        audio = frame.get('audio', {})
+        if type(audio.get('observer_ready')) is bool:
+            yield dict(calls=frame.get('calls', []), observer_ready=audio['observer_ready'],
+                       observer_session=audio.get('observer_session', ''))
+
+
+class History:
+    """Forward changes from the existing E5 observer to the ucode recorder."""
+    def __init__(self):
+        self.last = None
+        self.failure_reported = False
+
+    def observe(self, message):
+        value = {key: message.get(key) for key in ('observer_ready', 'observer_session', 'calls')}
+        if isinstance(value['calls'], list):
+            value['calls'] = [dict(c, number=caller_number(c.get('number'))) for c in value['calls']]
+        signature = json.dumps(value, sort_keys=True)
+        if signature == self.last:
+            return
+        subprocess.run(['ucode', '/usr/libexec/e5-call-history'], input=signature,
+                       text=True, stdout=subprocess.DEVNULL, check=True, timeout=3)
+        self.failure_reported = False
+        self.last = signature  # failed writes may retry on the next existing event
+
+
 class Calls:
     """Stable lifetimes, number updates and duplicate suppression per slot."""
     def __init__(self, send, publish, physical, saved=None, persist=lambda items: None):
@@ -364,6 +398,7 @@ def main():
         temporary.write_text(json.dumps(items))
         temporary.replace(RUN / 'state.json')
     state = Calls(send, publish, physical if is_mu else lambda: {}, saved, persist)
+    history = History() if not is_mu else None
     def hangup_result(identifier, ok):
         if is_pro:
             try:
@@ -405,14 +440,8 @@ def main():
             response = connection.getresponse()
             if response.status != 200:
                 raise RuntimeError('native call observer unavailable')
-            while True:
-                line = response.readline(262145)
-                if not line or len(line) > 262144:
-                    break
-                if line.startswith(b'data: '):
-                    value = json.loads(line[6:])
-                    if value.get('observer_ready') is True:
-                        events.put(('e5', value))
+            for value in e5_events(response):
+                events.put(('e5', value))
         finally:
             connection.close()
             events.put(('closed', None))
@@ -430,9 +459,16 @@ def main():
             raise RuntimeError('call event stream closed')  # procd reconnects; never an AT polling timer
         try:
             if kind == 'e5':
-                rows = [dict(c, key=c['id']) for c in message.get('calls', [])
-                        if type(c.get('card')) is int and c['card'] in (0, 1)]
-                state.update(rows)
+                if message.get('observer_ready') is True:
+                    rows = [dict(c, key=c['id']) for c in message.get('calls', [])
+                            if type(c.get('card')) is int and c['card'] in (0, 1)]
+                    state.update(rows)  # Present incoming calls before any history-file I/O.
+                try:
+                    history.observe(message)
+                except (OSError, subprocess.SubprocessError):
+                    if not history.failure_reported:
+                        print('call-notify: cannot save call history', file=sys.stderr)
+                        history.failure_reported = True
             else:
                 request = (message or {}).get('u30pro.panel.request', {})
                 refresh = observe_needed() and (kind == 'refresh' or 'unisoc.forward.changed' in (message or {}) or

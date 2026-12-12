@@ -30,6 +30,11 @@ SLEEP_FILES=('usr/libexec/unisoc-modem/wifi-sleep','usr/libexec/unisoc-modem/wif
              'etc/hotplug.d/power_supply/90-unisoc-wifi-sleep','etc/hotplug.d/extcon/90-unisoc-wifi-sleep',
              'etc/rc.d/S97unisoc-wifi-sleep','etc/rc.d/K01unisoc-wifi-sleep')
 FILES+=SLEEP_FILES+('usr/share/e5-infoscreen/settings.uc',)
+HISTORY_FILES=('usr/libexec/e5-call-history','usr/share/e5/call-history.uc',
+    *('usr/share/e5-infoscreen/builtin/phone/'+name for name in ('index.html','phone.js','phone.css','backend.uc','manifest.json','voice.uc')))
+PHONE_FILES=('usr/libexec/e5-voice-native','usr/libexec/unisoc-modem/call-notify',
+    'usr/libexec/e5-infoscreen/plugin','usr/share/e5-infoscreen/www/mobile-phone.css')
+FILES+=HISTORY_FILES+PHONE_FILES
 BOOT = b'unchanged screen-only boot fixture'
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--profile', choices=('e5', 't551m', 't512n', 'lym10k', 'm8',
@@ -77,7 +82,24 @@ with tempfile.TemporaryDirectory(prefix='e5-screen-output-delivery-') as tempora
         put(root, 'etc/config/wireless', b'user AP credentials\n')
         put(root, 'etc/e5-infoscreen/wallpapers/desktop.png', b'user wallpaper')
         put(root, 'etc/e5-infoscreen/plugins/own/main.js', b'user app')
+        put(root, 'etc/e5/contacts.json', b'[{"name":"Private contact","number":"10010"}]\n')
+        put(root, 'etc/e5/call-history.json', b'{"version":1,"records":[{"number":"10010"}],"active":{}}\n')
+        put(root, 'etc/config/e5-plugin-phone', b"config phone 'settings'\n option ring_vibrate '0'\n")
         stage(root, profile=PROFILE)
+    for name in PHONE_FILES:
+        data=(old/name).read_bytes()
+        if name.endswith('.json'):
+            value=json.loads(data);value['version']='1.5';data=json.dumps(value).encode()
+        else:data=b'// previous phone implementation\n'
+        put(old,name,data)
+    # Real legacy installations link the web app into the retained /etc tree.
+    legacy=old/'etc/e5-infoscreen/plugins/phone'
+    web=old/'usr/share/e5-infoscreen/www/plugins/phone'
+    shutil.copytree(web,legacy)
+    (legacy/'phone.js').write_bytes(b'// retained old phone application\n')
+    web.unlink()
+    web.symlink_to('../../../../../etc/e5-infoscreen/plugins/phone')
+    for name in HISTORY_FILES:(old/name).unlink()
     for name in SLEEP_FILES:(old/name).unlink()
     put(old,'usr/share/e5-infoscreen/settings.uc',b'// prior screen settings\n')
     (old / FILES[0]).unlink(); (old / FILES[1]).unlink()
@@ -105,8 +127,9 @@ with tempfile.TemporaryDirectory(prefix='e5-screen-output-delivery-') as tempora
         put(root, 'etc/e5/release.json', json.dumps(release(root, version).meta).encode())
     shutil.copytree(old, live, symlinks=True)
     paths = delta(old, new, 'screen-old', 'screen-output', live, tmp)
-    assert all(name in paths for name in FILES)
+    assert all(name in paths for name in FILES), set(FILES)-set(paths)
     assert all((live / name).read_bytes() == (new / name).read_bytes() for name in FILES)
+    assert (live/'usr/share/e5-infoscreen/www/plugins/phone').readlink()==Path('../../builtin/phone')
     engine = Engine(live)
     assert engine.rollback_check()['available']
     journal = engine.state / 'journal.json'
@@ -114,6 +137,9 @@ with tempfile.TemporaryDirectory(prefix='e5-screen-output-delivery-') as tempora
     with engine.lock():
         assert engine.recover()['status'] == 'rolled_back'
     assert all(not (live/name).exists() for name in SLEEP_FILES)
+    assert all(not (live/name).exists() for name in HISTORY_FILES)
+    assert all((live/name).read_bytes()==(old/name).read_bytes() for name in PHONE_FILES)
+    assert (live/'usr/share/e5-infoscreen/www/plugins/phone').readlink()==Path('../../../../../etc/e5-infoscreen/plugins/phone')
     assert not (live / FILES[0]).exists() and not (live / FILES[1]).exists()
     assert (live / FILES[2]).read_bytes() == old_session
     assert (live / FILES[6]).read_bytes() == old_app
@@ -122,15 +148,20 @@ with tempfile.TemporaryDirectory(prefix='e5-screen-output-delivery-') as tempora
     delta(old, new, 'screen-old', 'screen-output', live, tmp)
     shutil.copytree(new, third, symlinks=True)
     p = third / FILES[1]; p.write_bytes(p.read_bytes() + b'\n// subsequent update fixture\n')
+    for name in ('usr/share/e5-infoscreen/builtin/phone/phone.js',):
+        path=third/name;path.write_bytes(path.read_bytes()+b'\n// subsequent phone update\n')
     put(third, 'etc/e5/release.json', json.dumps(release(third, 'screen-next').meta).encode())
     delta(new, third, 'screen-output', 'screen-next', live, tmp)
     assert (live / FILES[1]).read_bytes() == p.read_bytes()
+    assert (live/'usr/share/e5-infoscreen/builtin/phone/phone.js').read_bytes()==(third/'usr/share/e5-infoscreen/builtin/phone/phone.js').read_bytes()
+    delivered={name:(third/name).read_bytes() for name in FILES}
     script = (TOP / 'openwrt/device-install-image.sh').read_text()
     start = script.index('keep_config() {')
     keep = script[start:script.index('\n}\n', start) + 3].replace('/tmp/e5-img.', str(tmp / 'migration.'))
     subprocess.run(['sh', '-ec', keep + '\nkeep_config "$1" "$2"', 'test', str(old), str(third)], check=True)
-    assert all((third / name).read_bytes() == (new / name).read_bytes() for name in FILES if name != FILES[1])
+    assert all((third/name).read_bytes()==data for name,data in delivered.items())
     for name in ('etc/config/e5-infoscreen', 'etc/config/wireless',
+                 'etc/config/e5-plugin-phone','etc/e5/contacts.json','etc/e5/call-history.json',
                  'etc/e5-infoscreen/wallpapers/desktop.png', 'etc/e5-infoscreen/plugins/own/main.js'):
         assert (third / name).read_bytes() == (old / name).read_bytes()
         assert (live / name).read_bytes() == (old / name).read_bytes()

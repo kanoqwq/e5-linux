@@ -39,7 +39,7 @@
 // Require the match to cover the input: newer ucode may treat ^/$ as line anchors.
 function whole(s, re) { let m = match(s, re); return m && m[0] === '' + s ? m : null; }
 
-import { readfile, writefile, popen, open, stat, glob, lsdir, lstat } from 'fs';
+import { readfile, writefile, popen, open, stat, glob, lsdir, lstat, readlink } from 'fs';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as hotspot from '/usr/libexec/unisoc-modem/hotspot.uc';
@@ -1108,7 +1108,7 @@ function plugin_manifests() {
 			continue;
 		m.has_backend = stat(`${PLUGINS}/${id}/backend.uc`) != null;
 		// installed ones are links into /etc/e5-infoscreen/plugins (plugin link)
-		m.builtin = lstat(`${PLUGINS}/${id}`)?.type != 'link';
+		m.builtin = lstat(`${PLUGINS}/${id}`)?.type != 'link' || readlink(`${PLUGINS}/${id}`) == `../../builtin/${id}`;
 		push(out, m);
 	}
 	return sort(out, (a, b) => (a.order ?? 50) - (b.order ?? 50));

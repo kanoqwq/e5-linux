@@ -1,0 +1,17 @@
+#!/usr/bin/ucode
+// Single writer: the existing call-notify owner lock serializes all snapshots.
+import * as fs from 'fs';
+const path = '/etc/e5/call-history.json';
+const reduce = loadfile('/usr/share/e5/call-history.uc', { raw_mode: true })();
+let raw = fs.readfile(path), state = raw == null ? null : json(raw);
+let event = json(fs.stdin.read('all'));
+let c = clock(true);
+state = reduce(state, event, { boot: trim(fs.readfile('/proc/sys/kernel/random/boot_id')),
+    wall: time(), mono: c[0] + c[1] / 1000000000 });
+let next = sprintf('%J\n', state);
+if (state != null && next != raw) {
+    fs.mkdir('/etc/e5', 0700);
+    let temporary = path + '.new';
+    if (!fs.writefile(temporary, next) || !fs.chmod(temporary, 0600) || !fs.rename(temporary, path))
+        die('Cannot save call history\n');
+}

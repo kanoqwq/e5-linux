@@ -41,6 +41,11 @@ do_link() {
 	for d in "$USER_DIR"/*; do
 		[ -f "$d/manifest.json" ] || continue
 		id=$(basename "$d")
+		# Firmware-integrated apps must not be shadowed by retained old code.
+		if [ "$(readlink "$WWW/$id")" = "../../builtin/$id" ] &&
+		   [ -n "$(manifest_get "$WWW/$id" '@.device_integration')" ]; then
+			continue
+		fi
 		# (a built-in directory of the same id gives way to the installed app)
 		[ -d "$WWW/$id" ] && [ ! -L "$WWW/$id" ] && rm -rf "$WWW/$id"
 		[ -L "$WWW/$id" ] || ln -s "$d" "$WWW/$id"
@@ -51,7 +56,8 @@ do_list() {
 	for d in "$WWW"/*; do
 		[ -f "$d/manifest.json" ] || continue
 		id=$(basename "$d")
-		kind=builtin; [ -L "$d" ] && kind=user
+		kind=builtin
+		[ -L "$d" ] && [ "$(readlink "$d")" != "../../builtin/$id" ] && kind=user
 		name=$(manifest_get "$d" '@.name.zh' || true)
 		[ -n "$name" ] || name=$(manifest_get "$d" '@.name' || true)
 		printf '%s\t%s\t%s\t%s\n' "$id" "$(manifest_get "$d" '@.version')" "$kind" "$name"
@@ -91,6 +97,10 @@ do_install() {
 	[ -f "$src/manifest.json" ] || die "no manifest.json"
 	id=$(manifest_get "$src" '@.id')
 	valid_id "$id" || die "the manifest's id is not valid: $id"
+	if [ "$(readlink "$WWW/$id")" = "../../builtin/$id" ] &&
+	   [ -n "$(manifest_get "$WWW/$id" '@.device_integration')" ]; then
+		die "this integrated app is updated with the system firmware"
+	fi
 	required=$(manifest_get "$USER_DIR/$id" '@.device_integration')
 	[ -n "$required" ] || required=$(manifest_get "$WWW/$id" '@.device_integration')
 	[ -z "$required" ] || [ "$(manifest_get "$src" '@.device_integration')" = "$required" ] ||

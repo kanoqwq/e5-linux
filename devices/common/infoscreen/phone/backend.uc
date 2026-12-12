@@ -36,6 +36,16 @@ return function(ctx) {
 			wake: ctx.uci().get('e5-plugin-phone', 'settings', 'ring_screen') != '0' };
 	}
 	return {
+		'GET /history': function(req) {
+			let raw = readfile('/etc/e5/call-history.json');
+			if (raw == null) return { records: [] };
+			try {
+				let value = json(raw);
+				if (value.version == 1 && type(value.records) == 'array')
+					return { records: slice(value.records, 0, 500) };
+			} catch(e) {}
+			return fail({ error: 'Cannot read call history' }, 500);
+		},
 		'GET /live': function(req) { return live(); },
 		'GET /notifications': function(req) {
 			let a = audio(), list;

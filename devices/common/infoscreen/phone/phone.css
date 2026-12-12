@@ -10,7 +10,25 @@ button:disabled { opacity:.4; }
 button:active:not(:disabled) { filter:brightness(1.25); }
 svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .heading { display:flex; align-items:center; justify-content:space-between; height:23px; flex-shrink:0; }
+.heading { gap:8px; }
 .heading strong { font-size:16px; letter-spacing:.4px; }
+.history-open .heading strong { margin-right:auto; }
+.heading button { padding:4px 8px; font-size:11px; flex-shrink:0; }
+#history-back { padding:2px; width:24px; height:24px; background:transparent; }
+.history-panel { display:flex; flex-direction:column; flex:1; min-height:0; gap:8px; }
+.history-panel .section-heading { flex-shrink:0; }
+.history-panel .section-heading button { padding:6px 9px; }
+.history-list { overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:6px; }
+.history-row { display:flex; align-items:center; flex-shrink:0; gap:9px; padding:11px 10px; width:100%; text-align:left; border:1px solid var(--line); border-radius:13px; }
+.history-copy { display:flex; flex:1; min-width:0; flex-direction:column; gap:5px; }
+.history-row strong { font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.history-row small { color:var(--dim); font-size:11px; }
+.history-icon { display:flex; align-items:center; justify-content:center; flex:0 0 28px; width:28px; height:28px; border-radius:50%; background:rgba(66,211,145,.10); color:var(--green); }
+.history-icon svg { width:16px; height:16px; }
+.history-when { display:flex; flex-direction:column; gap:5px; align-items:flex-end; flex-shrink:0; font-size:12px; }
+.history-row.missed strong { color:var(--poor,#ff8b94); }
+.history-row.missed .history-icon { color:var(--poor,#ff8b94); background:rgba(242,106,109,.1); }
+.call-only #history-open { display:none; }
 .connection { font-size:10px; color:var(--dim); }
 .feedback { padding:6px 8px; border-radius:7px; background:#402229; color:#ffb0b0; font-size:11px; line-height:1.45; max-height:65px; overflow:auto; flex-shrink:0; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
 .feedback.info { background:#1a293a; color:#b9d4f0; }

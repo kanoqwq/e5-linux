@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import re
 import runpy
+import shutil
 
 HERE = Path(__file__).resolve().parent
 
@@ -293,6 +294,9 @@ def stage(root, profile=None):
     # required by the phone app; do not ship a picker with an old backend.
     repo = HERE.parents[2]
     for name, source in {
+        'usr/libexec/e5-call-history': repo / 'openwrt/overlay/usr/libexec/e5-call-history',
+        'usr/share/e5/call-history.uc': repo / 'openwrt/overlay/usr/share/e5/call-history.uc',
+        'usr/libexec/unisoc-modem/call-notify': repo / 'openwrt/luci-app-t551m/root/usr/libexec/unisoc-modem/call-notify',
         'usr/libexec/e5-hfp': repo / 'openwrt/overlay/usr/libexec/e5-hfp',
         'usr/libexec/e5-volume': repo / 'openwrt/overlay/usr/libexec/e5-volume',
         'usr/libexec/e5-call-volume': repo / 'openwrt/overlay/usr/libexec/e5-call-volume',
@@ -309,7 +313,7 @@ def stage(root, profile=None):
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(source.read_bytes().replace(b'\r\n', b'\n'))
-        target.chmod(0o644 if name.startswith('etc/sysctl.d/') else 0o755)
+        target.chmod(0o644 if name.startswith(('etc/sysctl.d/', 'usr/share/')) else 0o755)
     for name in ('e5_call_events.py', 'e5_screen_rpc.py', 'e5_power_events.py'):
         (root / 'usr/lib/e5' / name).unlink(missing_ok=True)
     # All screen-capable profiles and shared screen updates use these same ELFs.
@@ -334,18 +338,23 @@ def stage(root, profile=None):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(source.read_bytes())  # wheel must stay byte-identical
         target.chmod(0o644)
+    # The integrated phone is firmware code, not retained plugin data. Replace
+    # the legacy per-app symlink, without following it into a user's /etc tree.
+    web = root / 'usr/share/e5-infoscreen/www/plugins/phone'
+    if web.is_symlink():
+        web.unlink()
+    elif web.exists():
+        shutil.rmtree(web)  # Only this firmware-owned app inside the staging root.
+    web.parent.mkdir(parents=True, exist_ok=True)
+    web.symlink_to('../../builtin/phone')
+    builtin = root / 'usr/share/e5-infoscreen/builtin/phone'
+    builtin.mkdir(parents=True, exist_ok=True)
     for source in (HERE / 'phone').iterdir():
         if not source.is_file():
             continue
-        target = root / 'etc/e5-infoscreen/plugins/phone' / source.name
-        target.parent.mkdir(parents=True, exist_ok=True)
+        target = builtin / source.name
         target.write_bytes(source.read_bytes().replace(b'\r\n', b'\n'))
         target.chmod(0o644)
-        # Archive/browser fixture roots have no upstream plugin symlink yet.
-        web = root / 'usr/share/e5-infoscreen/www/plugins/phone'
-        if not web.is_symlink():
-            web.mkdir(parents=True, exist_ok=True)
-            (web / source.name).write_bytes(target.read_bytes())
     # Attributed eSIM screen frontend, backed by the same firmware-owned jobs
     # and AT queues as LuCI. No embedded package installer or second AT reader.
     for source in (HERE / 'esim').iterdir():

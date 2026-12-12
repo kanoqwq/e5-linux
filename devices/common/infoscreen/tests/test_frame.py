@@ -60,8 +60,13 @@ void drmModeFreeResources(drmModeRes *p) {assert(p==&res);frees++;}
 void drmModeFreeConnector(drmModeConnector *p) {assert(p==&connector);frees++;}
 void drmModeFreeEncoder(drmModeEncoder *p) {assert(p==&encoder);frees++;}
 int drmWaitVBlank(int fd,drmVBlank *v) {
- assert(fd>=0);assert(v->request.sequence==1);
+ assert(fd>=0);assert(v->request.sequence==2);
  assert(v->request.type==(_DRM_VBLANK_RELATIVE|(1<<_DRM_VBLANK_HIGH_CRTC_SHIFT)));
+ /* Call at any point in a refresh, including just before its boundary.
+  * A successful relative wait must span at least one complete refresh.
+  * One boundary would fail for every nonzero phase. */
+ for(unsigned phase=0;phase<1000;phase++)
+  assert(v->request.sequence*1000-phase>=1000);
  waits++;if(mode==5){errno=EIO;return -1;}return 0;
 }
 int main(int argc,char **argv) {
@@ -91,4 +96,4 @@ int main(int argc,char **argv) {
     (node / 'connector_id').unlink()
     subprocess.run([str(binary), '6'], check=True)
     assert (devices / 'card2').read_bytes() == b'not-a-real-device'
-    print('PASS: actual C first-frame wait, six DRM cases, missing/invalid target, correct CRTC and cleanup; no modesetting or writes')
+    print('PASS: actual C full-frame wait, 1000 refresh phases, six DRM cases, missing/invalid target, correct CRTC and cleanup; no modesetting or writes')

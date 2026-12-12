@@ -10,14 +10,14 @@ loader=importlib.machinery.SourceFileLoader('sender',str(path));spec=importlib.u
 sender=importlib.util.module_from_spec(spec);loader.exec_module(sender)
 r=sender.receiver
 class Send(unittest.TestCase):
- def exercise(self,text,fail_at=None,ucs2=False):
+ def exercise(self,text,fail_at=None,ucs2=False,card=1,own=0,centre='+8613800100500'):
   commands=[];queries=[];sent=0
   def execute(argv,timeout=12):
    nonlocal sent
    commands.append(argv)
    if argv[0]=='mmcli':return 'No calls were found'
    if argv[-1]=='AT+E5SMS=?':return '+E5SMS: 1'
-   if argv[-1].startswith('AT+E5SMS=1,'):
+   if argv[-1].startswith(f'AT+E5SMS={card},'):
     sent+=1
     if sent==fail_at:raise RuntimeError('+CMS ERROR: 313')
     return '+CMGS: '+str(sent)
@@ -25,16 +25,17 @@ class Send(unittest.TestCase):
   def at(card,query):
    queries.append((card,query))
    if query=='CPIN?':return '+CPIN: READY'
-   if query=='CSCA?':return '+CSCA: "'+('+8613800100500'.encode('utf-16-be').hex() if ucs2 else '+8613800100500')+'",145'
+   if query=='CSCA?':return '+CSCA: "'+(centre.encode('utf-16-be').hex() if ucs2 else centre)+'",145'
    return 'OK'
   with tempfile.TemporaryDirectory() as d:
    root=Path(d);file=root/'text';file.write_text(text)
-   with patch.object(r,'DATA',root/'data'),patch.object(r,'INBOX',root/'data/inbox.json'),patch.object(r,'RUN',root/'run'),patch.object(r,'current_card',return_value=0),patch.object(r,'execute',side_effect=execute),patch.object(r,'at',side_effect=at):
-    result=sender.send('10010',str(file),1);inbox=r.inbox()
-  self.assertEqual(queries[-1],(0,'CFUN?'))
+   with patch.object(r,'DATA',root/'data'),patch.object(r,'INBOX',root/'data/inbox.json'),patch.object(r,'RUN',root/'run'),patch.object(r,'current_card',return_value=own),patch.object(r,'execute',side_effect=execute),patch.object(r,'at',side_effect=at):
+    result=sender.send('10010',str(file),card);inbox=r.inbox()
+  self.assertEqual(queries[-1],(own,'CFUN?'))
+  self.assertTrue(all(slot==card for slot,q in queries[:-1]))
   self.assertFalse(any('SPSWDATA' in q or 'CFUN=' in q for card,q in queries))
   self.assertFalse(any(any(word in ['e5-sim','ifdown','ifup'] for word in command) for command in commands))
-  self.submissions=[command[-1] for command in commands if command[-1].startswith('AT+E5SMS=1,')]
+  self.submissions=[command[-1] for command in commands if command[-1].startswith(f'AT+E5SMS={card},')]
   return result,inbox
  def test_send_from_other_sim_keeps_data_and_records_origin(self):
   result,inbox=self.exercise('test 中文')
@@ -47,6 +48,14 @@ class Send(unittest.TestCase):
  def test_ucs2_smsc_from_modemmanager_charset(self):
   result,inbox=self.exercise('test',ucs2=True)
   self.assertTrue(result['ok']);self.assertEqual(inbox['messages'][0]['sim'],'SIM2')
+ def test_both_slots_and_carrier_centres_preserve_selected_card(self):
+  for card in (0,1):
+   for own in (0,1):
+    for ucs2 in (False,True):
+     for centre in ('+8613800100500','+8613010112500'):
+      with self.subTest(card=card,own=own,ucs2=ucs2,centre=centre):
+       result,inbox=self.exercise('4G 中文🙂',card=card,own=own,ucs2=ucs2,centre=centre)
+       self.assertTrue(result['ok']);self.assertEqual(inbox['messages'][0]['card'],card)
  def test_multiline_text_is_preserved(self):
   text='first\n第二行\r\n\nlast\n'
   result,inbox=self.exercise(text)
