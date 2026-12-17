@@ -6,3 +6,6 @@ devices/m8/port/** -text -whitespace
 installer/** text=auto eol=lf
 installer/ui/src-tauri/icons/*.ico binary
 installer/screenshots/*.png binary
+
+# Unified diff context prefixes intentionally precede tabs and blank lines.
+openwrt/uhttpd/*.patch -whitespace

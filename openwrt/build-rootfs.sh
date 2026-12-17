@@ -108,6 +108,8 @@ python3 "$TOP/tools/openwrt-package-state.py" check "$VER"
 # whose probe filters device types before opening them (shared by all boards).
 BLOCK_APK="$OUT/block-mount-guarded.apk"
 E5_WRT_VER="$VER" sh "$HERE/build-block-mount.sh" "$BLOCK_APK"
+UHTTPD_APKS=${UNISOC_UHTTPD_APKS:-$(python3 "$TOP/openwrt/uhttpd-state.py" --path)}
+UNISOC_WRT_VER="$VER" sh "$TOP/openwrt/build-uhttpd.sh" "$UHTTPD_APKS"
 WIFI_APKS="$TOP/work/wifi-sae"
 UNISOC_WRT_VER="$VER" sh "$HERE/build-hostapd.sh" "$WIFI_APKS"
 IWINFO_APKS=${UNISOC_IWINFO_APKS:-$TOP/work/iwinfo-ap-scan}
@@ -295,6 +297,7 @@ docker run --rm --platform linux/arm64 \
     -v "$WORK/e5-sim-probe":/in/e5-sim-probe:ro \
     -v "$BLOCK_APK":/in/block-mount-guarded.apk:ro \
     -v "$BLOCK_APK.build-id":/in/block-mount.build-id:ro \
+    -v "$UHTTPD_APKS":/uhttpd-apks:ro \
     -v "$WIFI_APKS":/in/wifi-sae:ro \
     -v "$IWINFO_APKS":/in/iwinfo-ap-scan:ro \
     -v "$LPAC_APKS":/in/lpac:ro \

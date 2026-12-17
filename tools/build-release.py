@@ -24,7 +24,7 @@ TOP = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 OWNER = 'e5-linux-build-release-v1'
 PROFILES = ('e5', 't551m', 'm8', 't512n', 'yuanhang41s', 'k1', 'lym10k', 'changxing60', 'y60')
-COMMON = ('base', 'defaults', 'busybox', 'block_apk', 'wifi_apks', 'iwinfo_apks', 'lpac_apks')
+COMMON = ('base', 'defaults', 'busybox', 'block_apk', 'wifi_apks', 'iwinfo_apks', 'lpac_apks', 'uhttpd_apks')
 
 
 def write_json(path, value):
@@ -173,6 +173,7 @@ def input_check(common, rows):
     runpy.run_path(str(TOP / 'openwrt/wifi-sae-state.py'))['inspect'](common['wifi_apks'])
     runpy.run_path(str(TOP / 'openwrt/iwinfo-ap-scan-state.py'))['inspect'](common['iwinfo_apks'])
     runpy.run_path(str(TOP / 'openwrt/lpac-state.py'))['inspect'](common['lpac_apks'])
+    runpy.run_path(str(TOP / 'openwrt/uhttpd-state.py'))['inspect'](common['uhttpd_apks'])
     block = common['block_apk']
     expected = runpy.run_path(str(TOP / 'tools/ci-release.py'))['block_build_id']()
     if Path(str(block) + '.build-id').read_text().strip() != expected:

@@ -45,6 +45,7 @@ def main():
     p.add_argument('--wifi-apks', type=Path, default=TOP / 'work/wifi-sae')
     p.add_argument('--iwinfo-apks', type=Path, default=TOP / 'work/iwinfo-ap-scan')
     p.add_argument('--lpac-apks', type=Path, required=True)
+    p.add_argument('--uhttpd-apks', type=Path, required=True)
     p.add_argument('--release-version', help='Optional explicit private release version')
     p.add_argument('--cc', default='aarch64-linux-gnu-gcc')
     a = p.parse_args()
@@ -52,6 +53,7 @@ def main():
     wifi_build = runpy.run_path(str(TOP / 'openwrt/wifi-sae-state.py'))['inspect'](a.wifi_apks)
     iwinfo_build = runpy.run_path(str(TOP / 'openwrt/iwinfo-ap-scan-state.py'))['inspect'](a.iwinfo_apks)
     runpy.run_path(str(TOP / 'openwrt/lpac-state.py'))['inspect'](a.lpac_apks)
+    runpy.run_path(str(TOP / 'openwrt/uhttpd-state.py'))['inspect'](a.uhttpd_apks)
     wifi_args = ' '.join('/wifi-sae/' + n for n in sorted(wifi_build['apks']))
     iwinfo_args = ' '.join('/iwinfo-ap-scan/' + n for n in sorted(iwinfo_build['apks']))
     if os.geteuid() != 0 or a.work.exists():
@@ -116,6 +118,7 @@ def main():
         '-v', f'{a.wifi_apks.resolve()}:/wifi-sae:ro',
         '-v', f'{a.iwinfo_apks.resolve()}:/iwinfo-ap-scan:ro',
         '-v', f'{TOP / "openwrt/upgrade-uhttpd.sh"}:/upgrade-uhttpd.sh:ro',
+        '-v', f'{a.uhttpd_apks.resolve()}:/uhttpd-apks:ro',
         '--entrypoint', '/bin/sh', a.apk_image, '-ec',
         # Match the existing MU300 builder: transient index/download failures
         # retry in this staging tree, without restarting every model's package.
