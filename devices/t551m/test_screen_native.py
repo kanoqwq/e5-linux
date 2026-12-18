@@ -47,6 +47,59 @@ class ScreenPower(unittest.TestCase):
         self.setting.write_text('0\n');self.call('set','255');self.assertEqual(self.touch.read_text(),'1\n')
         self.setting.write_text('1\n');self.call('sync');self.assertEqual(self.touch.read_text(),'0\n')
 
+    def remove_touch(self):
+        self.touch.unlink()
+        (self.touch.parent/'properties').unlink()
+
+    def test_missing_touch_explicitly_disabled_keeps_display_and_power_order(self):
+        self.remove_touch();self.setting.write_text('0\n');self.output_helper()
+        self.call('sync');self.trace.write_text('')
+        self.call('set','120');self.call('set','0')
+        self.assertEqual(self.trace.read_text().splitlines(),[
+            'output=on','brightness=120','brightness=0','output=off'])
+        self.assertFalse(self.touch.exists())
+
+    def test_missing_touch_requires_explicit_disabled_setting(self):
+        self.remove_touch();self.output_helper()
+        for value in ('1\n','', 'invalid\n'):
+            with self.subTest(value=value):
+                self.setting.write_text(value)
+                self.call('set','120',ok=False)
+                self.assertEqual(self.light.read_text(),'0\n')
+                self.assertFalse(self.trace.exists())
+
+    def test_missing_touch_config_read_failure_does_not_bypass_discovery(self):
+        self.remove_touch()
+        (self.root/'bin/uci').write_text('#!/bin/sh\nexit 1\n')
+        self.call('set','120',ok=False)
+        self.assertEqual(self.light.read_text(),'0\n')
+
+    def test_missing_backlight_still_fails_when_touch_disabled(self):
+        self.light.unlink();self.setting.write_text('0\n')
+        self.call('sync',ok=False)
+        self.assertEqual(self.touch.read_text(),'0\n')
+
+    def test_missing_touch_disabled_monitor_handles_external_backlight(self):
+        self.remove_touch();self.setting.write_text('0\n');self.output_helper()
+        p=subprocess.Popen([str(self.binary),'watch'],env=self.env,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        def wait_for_output(value):
+            deadline=time.monotonic()+2
+            while time.monotonic()<deadline:
+                if p.poll() is not None:self.fail(p.stderr.read().decode())
+                if self.trace.exists() and self.trace.read_text().splitlines()[-1:]==['output='+value]:return
+                time.sleep(.01)
+            self.fail('No display power event without touch IC')
+        try:
+            wait_for_output('off')
+            self.light.write_text('90\n');wait_for_output('on')
+            self.light.write_text('0\n');wait_for_output('off')
+            time.sleep(.05);before=self.trace.read_text();time.sleep(.15)
+            self.assertEqual(self.trace.read_text(),before)
+            self.assertFalse(self.touch.exists())
+        finally:
+            p.terminate();out,err=p.communicate(timeout=3)
+            self.assertEqual(p.returncode,0,err)
+
     def test_same_brightness_skips_driver_write_but_reconciles_touch(self):
         self.call('set','120')
         self.trace.write_text('')

@@ -131,6 +131,14 @@ static int skb_cow_head(struct sk_buff *s,unsigned n){
  if(s->headroom<n)s->headroom=n;
  return 0;
 }
+
+/* The trailer is disabled here; retain the legacy COW
+ * and retry fixture's original packet model with the trailer switched off. */
+#define tx_tail false
+#define sipa_eth_tail(skb) 0
+static unsigned long tx_tail_count;
+#define atomic_long_inc(p) ((void)(p))
+static void skb_trim(struct sk_buff *skb,unsigned len) { skb->len=len; }
 static unsigned skb_headroom(struct sk_buff *s){return s->headroom;}
 static void dev_kfree_skb_any(struct sk_buff *s){(void)s;freed++;}
 static void *skb_push(struct sk_buff *s,unsigned len){assert(s->headroom>=len);s->headroom-=len;s->len+=len;return s->padding;}
