@@ -66,6 +66,7 @@ set network.wan.init_epsbearer='default'
 # the bearer's /64 (the router's own traffic did not match it)
 set network.wan.sourcefilter='0'
 
+set dhcp.lan.dhcpv4='server'
 set dhcp.lan.start='10'
 set dhcp.lan.limit='191'
 set dhcp.lan.leasetime='12h'

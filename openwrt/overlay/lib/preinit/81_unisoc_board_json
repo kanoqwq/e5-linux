@@ -1,0 +1,8 @@
+#!/bin/sh
+# Repair generated metadata before 82_config_generate; never change UCI here.
+unisoc_board_json() {
+    local msg
+    msg=$(/usr/bin/ucode /usr/libexec/unisoc-board-preinit.uc 2>&1)
+    [ -z "$msg" ] || echo "e5: $msg" > /dev/kmsg
+}
+boot_hook_add preinit_main unisoc_board_json

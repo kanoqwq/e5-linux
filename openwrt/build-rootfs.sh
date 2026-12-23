@@ -403,6 +403,7 @@ printf "E5\n" > $R/etc/hostname
 
 cp -a /in/overlay/. $R/
 chmod 0755 $R/etc/init.d/e5-modem-log
+[ -s $R/lib/preinit/81_unisoc_board_json ] && [ -s $R/usr/libexec/unisoc-board-preinit.uc ] || { echo "Missing board metadata preinit recovery" >&2; exit 1; }
 [ -s $R/lib/preinit/31_unisoc_fast_boot ] || { echo "Missing fast-boot preinit policy" >&2; exit 1; }
 chmod 0755 $R/etc/uci-defaults/95-disable-ap-uapsd
 if [ "$CONTAINERS" = 1 ]; then
