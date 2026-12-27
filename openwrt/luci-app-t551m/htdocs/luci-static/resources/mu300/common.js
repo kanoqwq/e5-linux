@@ -55,7 +55,9 @@ function simSelector(root, layout) {
 		'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>'+
 		'<div id="mud-sim-panel" class="mud-sim-panel" aria-hidden="true" inert><div class="mud-sim-clip">'+
 		'<div class="mud-sim-options"><select aria-label="查看 / 控制卡槽"></select>'+
-		'<small>仅切换查看与操作对象，不切换上网卡</small></div></div></div>';
+		(anchor ? '<div class="mud-sim-hint"><span>此选项不会切卡</span><a href="#">点我去切卡</a></div>' :
+			'<small>仅切换查看与操作对象，不切换上网卡</small>')+'</div></div></div>';
+	if (anchor) row.querySelector('.mud-sim-hint a').href=L.url('admin/modem/sim');
 	var toggle=row.querySelector('.mud-sim-toggle'), panel=row.querySelector('.mud-sim-panel'), select=row.querySelector('select');
 	row.querySelector('.mud-sim-current').textContent='SIM '+(Number(simSlot())+1);
 	['SIM 1','SIM 2'].forEach(function(name,i){var o=document.createElement('option');o.value=String(i);o.textContent=name;select.appendChild(o);});
@@ -996,6 +998,8 @@ var DASH_I18N = {
 	'上网卡已切换，正在刷新连接状态。': ['Data SIM switched; refreshing connection status.', 'İnternet SIM kartı değiştirildi; bağlantı durumu yenileniyor.'],
 	'切换等待超时，请刷新实际状态': ['Switch timed out; refresh the actual state', 'Değiştirme zaman aşımına uğradı; mevcut durumu yenileyin'],
 	'无法读取切换结果': ['Cannot read the switch result', 'Değiştirme sonucu okunamıyor'],
+	'此选项不会切卡': ['This option keeps your data SIM', 'Bu seçenek veri SIM kartını değiştirmez'],
+	'点我去切卡': ['Switch data SIM', 'Veri SIM kartını değiştir'],
 	'SIM 卡管理': ['SIM management', 'SIM yönetimi'],
 	'开机使用': ['SIM at boot', 'Açılışta SIM'],
 	'切换上网卡后，看板、锁定和 AT 的查看卡槽会同步；仍可手动查看另一张卡。': ['After switching the data SIM, dashboard, lock and AT views follow it; you can still select the other SIM manually.', 'İnternet SIM kartı değiştirildiğinde panel, kilit ve AT görünümleri onu izler; diğer SIM kartı yine elle seçebilirsiniz.'],
@@ -2184,6 +2188,9 @@ html.mud-bootstrap-theme{--surface:var(--background-color-high);--surface-sunken
 .mud-sim-hero .mud-sim-toggle svg{width:12px;height:12px}
 .mud-sim-hero>.mud-sim-panel{position:absolute;top:calc(100% + 8px);left:0;box-sizing:border-box;width:280px;max-width:calc(100vw - 32px);border:1px solid var(--hairline,var(--border,#ddd));border-radius:calc(var(--radius-base,.5rem) + .375rem);background:var(--surface,var(--background,#fff));box-shadow:var(--app-shadow-md,0 8px 28px rgba(0,0,0,.15))}
 .mud-sim-hero .mud-sim-options{padding:14px}
+.mud-sim-hint{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;width:100%;color:var(--text-muted,#787d85);font-size:.75rem}
+.mud-sim-hint a{margin-inline-start:auto;white-space:nowrap;color:var(--brand,var(--primary,#2f7bf6));text-decoration:underline;text-underline-offset:.15em}
+.mud-sim-hero .mud-sim-options select{width:100%}
 @media(max-width:600px){.mud-hero-meta{padding-right:78px}.mud-sim-hero{position:absolute;right:14px;top:12px;margin:0}.mud-sim-hero>.mud-sim-panel{left:auto;right:0}}
 .mud-sec{padding:2px 2px 6px}
 .mud-sec>h3{margin:16px 0 10px;font-size:.7rem;font-weight:600;color:var(--text-muted,var(--text-light,#787d85));letter-spacing:.08em}
