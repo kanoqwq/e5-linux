@@ -1,11 +1,16 @@
 # 在 GitHub Actions 打正式固件包
 
-工作流 **Build firmware ZIP** 调用本地的 `tools/build-release.py check` 和
-`tools/build-release.py package`，使用相同的来源、机型和完整安装包校验。
-构建完成后从该次运行的 **Artifacts** 下载 ZIP、SHA-256 文件和 `BUILD-RUN.json`。
-包也会留在 runner 检出的 `out/releases/` 中。
+Fork 后在 **Actions → Build firmware ZIP → Run workflow** 选择机型。
+GitHub 托管 runner 会构建当前提交的内核及 OpenWrt 组件，并调用与本地相同的
+`tools/build-release.py package` 验证完整安装包。从该次运行的 **Artifacts**
+下载 ZIP、SHA-256 文件和 `BUILD-RUN.json`。
 
-## 首次设置
+通用 OpenWrt 依赖只编译一次，`all` 会分别组装九款。云端使用仓库内核对过的
+精简启动模板、固定提交的公开源码和已锁定的安装器归档。运行时的厂商文件仍由
+安装器从目标设备获取。Fork 用户无需填写变量、配置自托管 runner 或上传备份。
+模板范围见 [构建输入说明](../tools/ci-templates/README.md)。
+
+## 可选的本地工作区入口
 
 1. Fork 仓库后，在 **Actions** 启用工作流。默认维护分支是 `main`。
 2. 在已能本地出包的 Linux 主机或 WSL2 中配置自托管 runner，并添加
@@ -32,7 +37,7 @@ Actions 只取当前任务已校验的最终产物。GitHub 托管 runner 没有
 确保本机检出是干净的，并与 GitHub 上本次选择的提交一致。若修改过内核或其他
 编译输入，先用本地构建规范里的对应命令更新它们，再启动组包。工作流不会切换本机检出。
 
-进 **Actions → Build firmware ZIP → Run workflow**，选择
+进 **Actions → Package from local E5 workspace → Run workflow**，选择
 `all` 或 `e5`、`t551m`、`m8`、`t512n`、`yuanhang41s`、`k1`、`lym10k`、`changxing60`、`y60`。
 工作流只存入 Artifacts，下载后可用 `sha256sum -c *.zip.sha256` 复核。
 失败时保留本机 `out/build-logs/` 和已有的构建现场。

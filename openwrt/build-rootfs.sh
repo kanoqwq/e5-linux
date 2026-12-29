@@ -521,6 +521,7 @@ ls -la /out/$NAME
 '
 
 [ -n "$STANDALONE" ] || exit 0
+[ "${E5_ROOTFS_TAR_ONLY:-0}" != 1 ] || exit 0
 # the tree as an ext4 image (mke2fs -d: no loop device, no root on the host)
 IMG=e5-openwrt-$VER.ext4
 [ "$DEVICE_FILES" != 0 ] || IMG=e5-openwrt-$VER-generic.ext4

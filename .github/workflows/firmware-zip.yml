@@ -1,5 +1,5 @@
 name: Build firmware ZIP
-run-name: Firmware ZIP · ${{ inputs.profile }} · ${{ github.ref_name }}
+run-name: E5 firmware ZIP · ${{ inputs.profile }} · ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
@@ -7,9 +7,8 @@ on:
       profile:
         description: Firmware profile or all
         type: choice
-        default: all
+        default: e5
         options:
-          - all
           - e5
           - t551m
           - m8
@@ -19,98 +18,203 @@ on:
           - lym10k
           - changxing60
           - y60
+          - all
 
 permissions:
   contents: read
 
-jobs:
-  package:
-    runs-on: [self-hosted, linux, openwrt-build]
-    timeout-minutes: 360
-    env:
-      PROFILE: ${{ inputs.profile }}
-      BUILD_REPO: ${{ vars.OPENWRT_BUILD_REPO }}
-      BUILD_WORKSPACE: ${{ vars.OPENWRT_BUILD_WORKSPACE }}
-      BUILD_LAYOUT: ${{ vars.OPENWRT_BUILD_LAYOUT }}
-      OPENWRT_GUI_ARTIFACT: ${{ vars.OPENWRT_GUI_ARTIFACT }}
-      OPENWRT_GUI_MACOS_ARTIFACT: ${{ vars.OPENWRT_GUI_MACOS_ARTIFACT }}
-      OPENWRT_GUI_ANDROID_ARTIFACT: ${{ vars.OPENWRT_GUI_ANDROID_ARTIFACT }}
-    steps:
-      - name: Assemble and verify the local release
-        id: package
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$BUILD_REPO" != /* || "$BUILD_WORKSPACE" != /* ]]; then
-            echo '::error::Set OPENWRT_BUILD_REPO and OPENWRT_BUILD_WORKSPACE to absolute runner paths.'
-            exit 1
-          fi
-          cd -- "$BUILD_REPO"
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          import runpy
+env:
+  WORKSPACE: ${{ github.workspace }}/work/ci-workspace
 
-          identify = runpy.run_path('tools/release-identity.py')['identify']
-          source = identify(Path.cwd(), 'firmware', '0')
-          if source['source_commit'] != os.environ['GITHUB_SHA'] or source['source_dirty']:
-              raise SystemExit('The prepared checkout must be clean and at the commit selected for this run.')
-          PY
-          BUILD_LAYOUT=${BUILD_LAYOUT:-"$PWD/tools/build-layout.json"}
-          if [[ "$BUILD_LAYOUT" != /* ]]; then
-            echo '::error::OPENWRT_BUILD_LAYOUT must be an absolute runner path.'
-            exit 1
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Enceka/linux-lts-e5
+          ref: 020b970e351eee3887e6caaf2d653926e7086e44
+          path: work/ci-workspace/sources/e5-kernel
+          persist-credentials: false
+      - name: Install kernel build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm lld gcc-aarch64-linux-gnu bc bison flex libssl-dev libelf-dev dwarves cpio lz4 zstd kmod
+      - name: Build the E5 base kernel and generate the M8 configuration
+        run: |
+          sudo python3 tools/build-release.py run --workspace "$WORKSPACE" --profiles e5 --label ci-baseline -- \
+            bash tools/ci-profile-build.sh baseline "$WORKSPACE"
+          tar --zstd -cf "$RUNNER_TEMP/baseline.tar.zst" -C "$WORKSPACE" kernels/e5 kernels/m8/config
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e5-baseline
+          path: ${{ runner.temp }}/baseline.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: e5-baseline-logs
+          path: out/build-logs/
+          if-no-files-found: ignore
+
+  base:
+    needs: baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Enceka/infoscreen
+          ref: 7e031de0c7bb952e490c81bb038733f06e8bf8f6
+          path: ci/infoscreen
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Enceka/infoscreen-plugins
+          ref: 4f0b1a827b45e22d0c6fe2d9b0d2c6b1b9b1c172
+          path: ci/infoscreen-plugins
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: e5-baseline
+          path: ${{ runner.temp }}
+      - name: Build generic OpenWrt userspace
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu python3-gi qemu-user-static binfmt-support zstd
+          sudo update-binfmts --enable qemu-aarch64
+          mkdir -p "$WORKSPACE"
+          tar --zstd -xf "$RUNNER_TEMP/baseline.tar.zst" -C "$WORKSPACE" kernels/e5/root-modules.tar
+          sudo python3 tools/build-release.py run --workspace "$WORKSPACE" --profiles e5 --label ci-base -- \
+            bash tools/ci-profile-build.sh base "$WORKSPACE"
+          sudo tar --zstd -cf "$RUNNER_TEMP/base.tar.zst" -C "$WORKSPACE" base artifacts/lpac artifacts/uhttpd
+          tar --zstd -cf "$RUNNER_TEMP/firmware-tools.tar.zst" work/wifi-sae work/iwinfo-ap-scan \
+            work/busybox/ext/usr/bin/busybox out/openwrt out/native-screen \
+            out/changxing60/ufs-id out/changxing60/ufs-id.build.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e5-base
+          path: |
+            ${{ runner.temp }}/base.tar.zst
+            ${{ runner.temp }}/firmware-tools.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: e5-base-logs
+          path: out/build-logs/
+          if-no-files-found: ignore
+
+  package:
+    needs: [baseline, base]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(inputs.profile == 'all' && '["e5","t551m","m8","t512n","yuanhang41s","k1","lym10k","changxing60","y60"]' || format('[{0}]', toJSON(inputs.profile))) }}
+    env:
+      PROFILE: ${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Enceka/linux-lts-e5
+          ref: 020b970e351eee3887e6caaf2d653926e7086e44
+          path: work/ci-workspace/sources/e5-kernel
+          persist-credentials: false
+      - name: Install kernel build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm lld gcc-aarch64-linux-gnu bc bison flex libssl-dev libelf-dev dwarves cpio lz4 zstd kmod
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: e5-baseline
+          path: ${{ runner.temp }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: e5-base
+          path: ${{ runner.temp }}
+      - name: Restore verified build inputs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static binfmt-support e2fsprogs
+          sudo update-binfmts --enable qemu-aarch64
+          files=()
+          if [[ "$PROFILE" == e5 ]]; then
+            files+=(kernels/e5)
+          elif [[ "$PROFILE" != m8 ]]; then
+            files+=(kernels/m8/config)
           fi
-          # Empty Actions variables must not replace the builders' defaults.
-          sudo_args=()
-          for var in OPENWRT_GUI_ARTIFACT OPENWRT_GUI_MACOS_ARTIFACT OPENWRT_GUI_ANDROID_ARTIFACT; do
-            if [[ -n "${!var}" ]]; then
-              sudo_args+=("$var=${!var}")
-            else
-              unset "$var"
-            fi
-          done
-          label="actions-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          args=(--workspace "$BUILD_WORKSPACE" --config "$BUILD_LAYOUT" --profiles "$PROFILE")
-          python3 tools/build-release.py check "${args[@]}"
-          sudo -n "${sudo_args[@]}" python3 tools/build-release.py package "${args[@]}" --label "$label"
-          shopt -s nullglob
-          receipts=("$PWD/out/releases"/*-"$label"-*/BUILD-RUN.json)
-          if (( ${#receipts[@]} != 1 )); then
-            echo '::error::Expected exactly one verified release from this run.'
-            exit 1
+          if (( ${#files[@]} )); then
+            tar --zstd -xf "$RUNNER_TEMP/baseline.tar.zst" -C "$WORKSPACE" "${files[@]}"
           fi
-          directory=${receipts[0]%/*}
-          python3 - "${receipts[0]}" <<'PY'
+          sudo tar --zstd -xf "$RUNNER_TEMP/base.tar.zst" -C "$WORKSPACE"
+          tar --zstd -xf "$RUNNER_TEMP/firmware-tools.tar.zst"
+          curl -fsSL --retry 5 'https://downloads.openwrt.org/releases/25.12.5/targets/armsr/armv8/openwrt-25.12.5-armsr-armv8-rootfs.tar.gz' \
+            -o "$RUNNER_TEMP/openwrt-rootfs.tar.gz"
+          printf '%s  %s\n' 493336e176fdc1d6a377763e87a58c5854c24f51e83e586b209783e4bb648d42 "$RUNNER_TEMP/openwrt-rootfs.tar.gz" | sha256sum --check --strict
+          docker import --platform linux/arm64 "$RUNNER_TEMP/openwrt-rootfs.tar.gz" mu300-openwrt-base:25.12.5
+          python3 - "$WORKSPACE" "$PROFILE" <<'PY'
           import json
-          import os
           from pathlib import Path
           import sys
 
-          receipt = json.loads(Path(sys.argv[1]).read_text())
-          source = receipt['source']
-          if (receipt['state'] != 'verified' or source['source_dirty'] or
-                  source['source_commit'] != os.environ['GITHUB_SHA']):
-              raise SystemExit('The verified release must match the commit selected for this run.')
+          workspace, profile = Path(sys.argv[1]), sys.argv[2]
+          config = json.loads(Path('tools/build-layout.json').read_text())
+          config['defaults'] = '{workspace}/base/defaults.tar'
+          config['block_apk'] = '{repo}/out/openwrt/block-mount-guarded.apk'
+          config['busybox'] = '{repo}/work/busybox/ext/usr/bin/busybox'
+          if profile == 'k1':
+              config['profiles'][profile]['kernel'] = '{workspace}/kernels/k1'
+          config['profiles'][profile].update(stock_boot='{workspace}/templates/boot.img',
+                                             misc_head='{workspace}/templates/misc-head.bin')
+          (workspace/'hosted.json').write_text(json.dumps(config))
           PY
-          (
-            cd -- "$directory"
-            checksums=(*.zip.sha256)
-            if (( ${#checksums[@]} == 0 )); then
-              echo '::error::Verified firmware SHA-256 files are missing.'
-              exit 1
-            fi
-            sha256sum --check --strict "${checksums[@]}"
-          )
-          printf 'directory=%s\n' "$directory" >> "$GITHUB_OUTPUT"
+          python3 tools/ci-inputs.py restore-profile --profile "$PROFILE" --destination "$WORKSPACE/templates"
+          sudo python3 tools/build-release.py prepare-installers --workspace "$WORKSPACE" --profiles "$PROFILE" \
+            --config "$WORKSPACE/hosted.json" --label ci-installers
 
-      - name: Upload verified firmware
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Build the selected kernel and package the ZIP
+        id: firmware
+        run: |
+          label="actions-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          args=(--workspace "$WORKSPACE" --profiles "$PROFILE" --config "$WORKSPACE/hosted.json")
+          sudo python3 tools/build-release.py run "${args[@]}" --label ci-kernel -- \
+            bash tools/ci-profile-build.sh kernel "$WORKSPACE" "$PROFILE"
+          sudo python3 tools/build-release.py package "${args[@]}" --label "$label"
+          shopt -s nullglob
+          releases=(out/releases/*-"$label"-*/BUILD-RUN.json)
+          (( ${#releases[@]} == 1 ))
+          directory=${releases[0]%/*}
+          (cd "$directory" && sha256sum --check --strict ./*.zip.sha256)
+          printf 'directory=%s\n' "$directory" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: e5-${{ inputs.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: e5-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            ${{ steps.package.outputs.directory }}/*.zip
-            ${{ steps.package.outputs.directory }}/*.zip.sha256
-            ${{ steps.package.outputs.directory }}/BUILD-RUN.json
+            ${{ steps.firmware.outputs.directory }}/*.zip
+            ${{ steps.firmware.outputs.directory }}/*.zip.sha256
+            ${{ steps.firmware.outputs.directory }}/BUILD-RUN.json
           if-no-files-found: error
           compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: e5-${{ matrix.profile }}-logs
+          path: out/build-logs/
+          if-no-files-found: ignore

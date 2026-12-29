@@ -6,6 +6,7 @@ template retains only bootloader_control. No stock kernel, firmware or vendor
 userspace is included. Cached WPE files must belong to the three named packages.
 """
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -20,6 +21,7 @@ from pathlib import Path, PurePosixPath
 TOP = Path(__file__).resolve().parents[1]
 PACKAGES = {'cog', 'libcogcore', 'libwpewebkit'}
 MAX_BYTES = 256 << 20
+PROFILES = ('e5', 't551m', 'm8', 't512n', 'yuanhang41s', 'k1', 'lym10k', 'changxing60', 'y60')
 
 
 def sha(data):
@@ -186,6 +188,30 @@ def restore(args):
     print('Verified and restored CI inputs')
 
 
+def profile_template(args):
+    """Retain only the existing boot builder's generic template inputs."""
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    boot = boot_template(args.boot.read_bytes())
+    misc = misc_template(args.misc.read_bytes())
+    with args.output.open('xb') as stream, gzip.GzipFile(fileobj=stream, mode='wb', mtime=0, filename='') as zipped:
+        zipped.write(boot)
+        zipped.write(misc)
+
+
+def restore_profile(args):
+    path = TOP / 'tools/ci-templates' / (args.profile + '.gz')
+    with gzip.open(path, 'rb') as stream:
+        boot = stream.read(64 << 20)
+        misc = stream.read(4096)
+        if stream.read(1) or len(misc) != 4096:
+            raise ValueError('Invalid profile template length')
+    if boot != boot_template(boot) or misc != misc_template(misc):
+        raise ValueError('Profile template contains data outside its public build inputs')
+    args.destination.mkdir(parents=True)
+    (args.destination / 'boot.img').write_bytes(boot)
+    (args.destination / 'misc-head.bin').write_bytes(misc)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -199,8 +225,16 @@ if __name__ == '__main__':
     unpack.add_argument('archive', type=Path)
     unpack.add_argument('--sha256', required=True)
     unpack.add_argument('--destination', type=Path, default=TOP)
+    template = sub.add_parser('profile-template')
+    template.add_argument('--boot', type=Path, required=True)
+    template.add_argument('--misc', type=Path, required=True)
+    template.add_argument('--output', type=Path, required=True)
+    profile = sub.add_parser('restore-profile')
+    profile.add_argument('--profile', choices=PROFILES, required=True)
+    profile.add_argument('--destination', type=Path, required=True)
     args = parser.parse_args()
     try:
-        (create if args.command == 'create' else restore)(args)
+        {'create': create, 'restore': restore, 'profile-template': profile_template,
+         'restore-profile': restore_profile}[args.command](args)
     except (ValueError, KeyError) as error:
         parser.exit(1, 'CI inputs: ' + str(error) + '\n')

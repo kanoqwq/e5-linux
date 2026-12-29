@@ -44,6 +44,16 @@ class ScreenNativeCI(unittest.TestCase):
 
 
 class Bootstrap(unittest.TestCase):
+    def test_each_hosted_profile_template_contains_only_allowed_metadata(self):
+        for profile in inputs.PROFILES:
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as folder:
+                destination = Path(folder) / 'templates'
+                inputs.restore_profile(type('Args', (), {'profile': profile, 'destination': destination})())
+                boot = (destination / 'boot.img').read_bytes()
+                misc = (destination / 'misc-head.bin').read_bytes()
+                self.assertEqual(boot, inputs.boot_template(boot))
+                self.assertEqual(misc, inputs.misc_template(misc))
+
     def test_boot_strips_payload_and_preserves_avb(self):
         data = bytearray(64 << 20)
         data[:8] = b'ANDROID!'
