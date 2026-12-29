@@ -1,6 +1,7 @@
 # 本地构建与打包规范
 
 本机 Agent 的完整操作指南见 [AGENT-BUILD.zh-CN.md](AGENT-BUILD.zh-CN.md)。
+用 GitHub Actions 触发同一套组包流程见 [Actions 出包指南](ACTIONS-BUILD.zh-CN.md)。
 Windows/固件在本机完成；Apple Silicon App 可按用户授权使用上游 macOS CI 原生重编，下载后仍须通过源码指纹校验。
 
 本文件是本地多机型构建的入口；`docs/RELEASE.md` 另行说明 GitHub Actions。
