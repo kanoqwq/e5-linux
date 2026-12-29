@@ -12,6 +12,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import runpy
 TOP=Path(__file__).resolve().parents[2]
 class Compiler:
     def run_c(self,code):
@@ -165,6 +166,24 @@ class UfsHostDriver(unittest.TestCase):
     def test_failed_init_switches_the_mphy_supply_off(self):
         self.run_c(COMMON + INIT + (HOST / 'ufs-sprd-qogirn6pro.h').read_text(encoding='utf-8')
                    + 'static struct ufs_sprd_host the_host;\n' + function('ufs_sprd_init') + INIT_MAIN)
+
+
+class Preparation(unittest.TestCase):
+    def test_real_prepare_checks_current_sources_and_rejects_corruption(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);common=root/'common';kernel=root/'kernel'
+            common.mkdir();shutil.copytree(HOST,common/'ufs')
+            shutil.copyfile(TOP/'devices/common/ufs.py',common/'ufs.py')
+            target=kernel/'drivers/ufs/host';target.mkdir(parents=True)
+            for name in ('Kconfig','Makefile'):(target/name).write_text('')
+            apply=runpy.run_path(str(common/'ufs.py'))['apply']
+            apply(kernel);apply(kernel)
+            for name in ('ufs-sprd-qogirn6pro.c','ufs-sprd-qogirn6pro.h'):
+                self.assertEqual((target/name).read_bytes(),(HOST/name).read_bytes())
+            self.assertEqual((target/'Makefile').read_text().count('obj-$(CONFIG_SCSI_UFS_SPRD_QOGIRN6PRO)'),1)
+            p=common/'ufs/ufs-sprd-qogirn6pro.c';p.write_bytes(p.read_bytes()+b'\n/* corrupt */\n')
+            with self.assertRaisesRegex(ValueError,'UFS source hash mismatch'):
+                apply(kernel)
 
 
 if __name__ == '__main__':

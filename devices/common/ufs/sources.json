@@ -5,7 +5,14 @@
   "donor_repository": "mu300-linux-clean-tf-7.2",
   "donor_commit": "0043a5d87ca456dbadfb2947f82769497331233c",
   "files": {
-    "ufs-sprd-qogirn6pro.c": "a226d11dcb5238eeabe9bce14dfc611a1f79608fb21f79e1604713d5dc7c1a21",
+    "ufs-sprd-qogirn6pro.c": "318a25ce743c6b61c729e1c8e877e9fb82e9535f0359fe2240b8731f50cf6304",
     "ufs-sprd-qogirn6pro.h": "bf022a7b983b02b2c0e111ab2487ebc962f1c241123d5f3de32f8fa55e1d7bdf"
-  }
+  },
+  "adaptations": [
+    {
+      "change": "PR #29: UFS power callback compatibility and vdd-mphy cleanup on init failure",
+      "implementation_commit": "d6353369646fdce0eaddb35f7f36608a7978f718",
+      "scope": "build source provenance; no new hardware acceptance"
+    }
+  ]
 }
