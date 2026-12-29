@@ -59,20 +59,26 @@ class ScreenPower(unittest.TestCase):
             'output=on','brightness=120','brightness=0','output=off'])
         self.assertFalse(self.touch.exists())
 
-    def test_missing_touch_requires_explicit_disabled_setting(self):
+    def test_backlight_and_drm_can_start_before_touch_probe(self):
         self.remove_touch();self.output_helper()
-        for value in ('1\n','', 'invalid\n'):
+        for value in ('1\n', ''):
             with self.subTest(value=value):
                 self.setting.write_text(value)
-                self.call('set','120',ok=False)
-                self.assertEqual(self.light.read_text(),'0\n')
-                self.assertFalse(self.trace.exists())
+                self.trace.write_text('')
+                self.call('set','120')
+                self.call('set','0')
+                self.assertEqual(self.trace.read_text().splitlines(),[
+                    'output=on','brightness=120','brightness=0','output=off'])
+        self.touch.write_text('1\n')
+        (self.touch.parent/'properties').write_text('2\n')
+        self.call('set','120')
+        self.assertEqual(self.touch.read_text(),'0\n')
 
-    def test_missing_touch_config_read_failure_does_not_bypass_discovery(self):
+    def test_missing_touch_and_unset_config_keep_default_backlight_control(self):
         self.remove_touch()
         (self.root/'bin/uci').write_text('#!/bin/sh\nexit 1\n')
-        self.call('set','120',ok=False)
-        self.assertEqual(self.light.read_text(),'0\n')
+        self.call('set','120')
+        self.assertEqual(self.light.read_text(),'120\n')
 
     def test_missing_backlight_still_fails_when_touch_disabled(self):
         self.light.unlink();self.setting.write_text('0\n')
@@ -121,7 +127,10 @@ class ScreenPower(unittest.TestCase):
     def test_driver_names_and_indirect_input(self):
         for name in ('tlsc6x_touch','fts_ts','other-panel'):
             (self.touch.parent/'name').write_text(name);self.call('sync')
-        (self.touch.parent/'properties').write_text('0\n');self.call('sync',ok=False)
+        (self.touch.parent/'properties').write_text('0\n')
+        self.trace.write_text('')
+        self.call('set','120')
+        self.assertEqual(self.trace.read_text(),'brightness=120\n')
 
     def test_external_state_and_restart(self):
         self.light.write_text('120\n');self.touch.write_text('1\n');self.call('sync');self.assertEqual(self.touch.read_text(),'0\n')
@@ -239,6 +248,32 @@ procd_close_instance() { :; }
                               env=dict(self.env,POWER_COMMAND_LOG=str(log)),capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertFalse(log.exists(),'Service start must defer brightness to the new Cage client')
+
+    def test_session_starts_browser_even_when_restoring_backlight_fails(self):
+        source = (SOURCE.parent.parent/'base/session').read_text()
+        runtime = self.root/'tmp/run/e5-infoscreen'
+        power = self.root/'bin/output-power'
+        browser = self.root/'bin/cog'
+        power.write_text('''#!/bin/sh
+test "$1" = session && test ! -e "$XDG_RUNTIME_DIR/display" || exit 99
+exit "$RESTORE_RESULT"
+''')
+        browser.write_text('''#!/bin/sh
+test "$(cat "$XDG_RUNTIME_DIR/display")" = "$WAYLAND_DISPLAY"
+''')
+        for program in (power, browser):
+            program.chmod(0o755)
+        source = source.replace('/tmp/run/e5-infoscreen', str(runtime))
+        source = source.replace('/usr/libexec/e5-infoscreen/output-power', str(power))
+        source = source.replace('/usr/bin/cog', str(browser))
+        for status in ('0', '1'):
+            with self.subTest(restore_status=status):
+                (runtime/'display').unlink(missing_ok=True)
+                result = subprocess.run(['sh', '-c', source, 'session', '--client'],
+                    env=dict(self.env, WAYLAND_DISPLAY='wayland-7', RESTORE_RESULT=status),
+                    capture_output=True, text=True, timeout=4)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual('could not restore saved brightness' in result.stderr, status == '1')
 
     def test_session_unpublishes_socket_before_compositor_teardown(self):
         source=(SOURCE.parent.parent/'base/session').read_text()

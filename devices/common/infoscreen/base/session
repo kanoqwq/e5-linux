@@ -19,7 +19,9 @@ if [ "${1:-}" = --client ]; then
 	# Reconcile the saved level after Cage owns DRM, before publishing a socket
 	# that could make this pre-exec child wait for a compositor round trip.
 	if [ -x /usr/libexec/e5-infoscreen/output-power ]; then
-		/usr/libexec/e5-infoscreen/output-power session || exit 1
+		if ! /usr/libexec/e5-infoscreen/output-power session; then
+			echo 'Info-screen session: could not restore saved brightness' >&2
+		fi
 	fi
 	# Cage supplies its actual socket name to its child. Keep screen control on
 	# that session, including after a compositor crash/restart.

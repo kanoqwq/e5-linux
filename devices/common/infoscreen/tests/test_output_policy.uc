@@ -1,7 +1,8 @@
 // Execute the real ucode policy with mocked file/command I/O; no hardware.
 import { readfile } from 'fs';
 let source = readfile(ARGV[0]);
-source = substr(source, index(source, 'let action ='));
+source = join('\n', filter(split(source, '\n'), line =>
+    index(line, 'import ') != 0 && index(line, '#!') != 0));
 let policy = loadstring('return function(ARGV, readfile, system, exit, warn, cursor, connect) { ' + source + ' };', {raw_mode:true})();
 function check(ok, why) { if (!ok) die(why); }
 function run(action, socket, result, enabled, profile, ready, brightness) {

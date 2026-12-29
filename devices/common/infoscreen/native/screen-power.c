@@ -82,7 +82,6 @@ static int write_number(const char *name, long value) {
     }
     return 0;
 }
-static int allowed(void);
 static int discover(void) {
     glob_t list = {0};
     char pattern[PATH_MAX];
@@ -113,8 +112,9 @@ static int discover(void) {
             snprintf(touches[nt++], PATH_MAX, "%s", name);
     }
     globfree(&list);
-    /* A deliberately disabled/missing touch controller must not block display. */
-    if (!nl || (!nt && allowed() != 0)) {
+    /* Backlight control also works before the touch controller probes.
+     * The input uevent handler discovers it and applies policy when it appears. */
+    if (!nl) {
         errno = ENODEV;
         return -1;
     }
