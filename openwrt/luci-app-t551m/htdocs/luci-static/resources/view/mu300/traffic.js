@@ -14,6 +14,7 @@ var ERRORS = { invalid_config: '配置无效', traffic_unavailable: '流量统�
 return view.extend({
 	load: function() { return L.resolveDefault(M.callTrafficGet(trafficSlot()), {}); },
 	render: function(data) {
+		if (!data || data.error || !data.config || !data.status) data = {};
 		M.injectCss(); M.localizeMenu();
 		this._disposed = false; this._epoch = 0; this._dirty = false;
 		this._slot = data && data.config ? String(data.slot != null ? data.slot : data.status && data.status.slot != null ? data.status.slot : trafficSlot()) : null;
@@ -99,8 +100,10 @@ return view.extend({
 	},
 	accept: function(d, slot) {
 		if (slot !== trafficSlot()) return;
+		if (!d || d.error || !d.config || !d.status) { this._unavailable = true; this.paint(); return; }
 		var actual = d && (d.slot != null ? d.slot : d.status && d.status.slot);
 		if (actual != null && String(actual) !== slot) return;
+		this._unavailable = false;
 		var changed = this._slot !== slot;
 		this.data = d || {};
 		if (this.data.config) {
@@ -112,20 +115,22 @@ return view.extend({
 	paint: function() {
 		var d = this.data, s = d.status || {}, c = d.config || {}, self = this;
 		this._csv.update(d); this._controls.update(d);
+		var writable = !!d.config && !!d.status && this._slot === trafficSlot();
+		this.q('save').disabled = this.q('clear').disabled = !writable || !!this._mutating || !!this._saving || !!this.clearing || !!this._csv.busy;
 		this.q('today').textContent = formatUsage(s.today_used); this.q('month').textContent = formatUsage(s.month_used);
 		this.q('cycle').textContent = formatUsage(s.cycle_used);
-		this.q('remaining').textContent = s.remaining == null ? M.translate('不限量') : formatUsage(s.remaining);
+		this.q('remaining').textContent = !d.status ? '--' : s.remaining == null ? M.translate('不限量') : formatUsage(s.remaining);
 		this.q('today-detail').textContent = M.translate('下行') + ' ' + formatUsage(s.today && s.today.rx) + ' / ' + M.translate('上行') + ' ' + formatUsage(s.today && s.today.tx);
 		this.q('cycle-date').textContent = s.cycle_start || '--';
 		this.q('plan-name').textContent = c.plan_name || M.translate('未设置套餐名称');
-		this.q('quota').textContent = M.translate('每周期额度：') + (s.monthly_limit ? formatUsage(s.monthly_limit) : M.translate('不限量'));
+		this.q('quota').textContent = M.translate('每周期额度：') + (!d.status ? '--' : s.monthly_limit ? formatUsage(s.monthly_limit) : M.translate('不限量'));
 		this.q('reset').textContent = M.translate('下次重置：') + (s.cycle_end || '--');
-		this.q('daily').textContent = M.translate('每日参考额度：') + (s.daily_limit ? formatUsage(s.daily_limit) : M.translate('不限量'));
+		this.q('daily').textContent = M.translate('每日参考额度：') + (!d.status ? '--' : s.daily_limit ? formatUsage(s.daily_limit) : M.translate('不限量'));
 		this.q('updated').textContent = (s.device || '--') + ' · ' + M.translate('更新于：') + (s.updated_at ? new Date(s.updated_at * 1000).toLocaleTimeString() : '--');
 		this.q('meter').style.width = (s.monthly_limit ? Math.min(100, 100 * s.cycle_used / s.monthly_limit) : 0) + '%';
 		this.q('meter').style.background = s.over_limit ? 'var(--danger,#d45)' : 'var(--brand,#2f7bf6)';
 		var warnings = [];
-		if (!d.status) warnings.push('流量统计服务暂不可用');
+		if (!d.status || this._unavailable) warnings.push('流量统计服务暂不可用');
 		else {
 			if (!s.available) warnings.push('统计网卡暂不可用');
 			if (!s.clock_ok) warnings.push('系统时间尚未同步');
@@ -156,7 +161,7 @@ return view.extend({
 			if (self._csv.busy) return;
 			if (self.clearing) return;
 			const slot = self._slot;
-			if (slot !== trafficSlot()) { self.refresh(); return; }
+			if (!self.data.config || !self.data.status || slot !== trafficSlot()) { self.refresh(); return; }
 			if (!['0','1'].includes(slot)) return;
 			self.clearing = true;
 			M.confirmBox(M.translate('清空流量记录')+' · SIM '+(+slot+1),
@@ -174,9 +179,10 @@ return view.extend({
 			}).finally(function(){self.clearing=false;});
 		};
 		this.q('save').onclick = function() {
+			if (self._saving) return;
 			if (self._csv.busy) return;
 			const slot = self._slot;
-			if (slot !== trafficSlot()) { self.refresh(); return; }
+			if (!self.data.config || !self.data.status || slot !== trafficSlot()) { self.refresh(); return; }
 			var p = { plan_name:self.q('plan_name').value.trim(), device:self.q('device').value.trim(), count_mode:self.q('count_mode').value,
 				monthly_gb:Number(self.q('monthly_gb').value), daily_gb:Number(self.q('daily_gb').value), reset_day:Number(self.q('reset_day').value) };
 			if (self.q('used_gb').value.trim() !== '') p.used_gb = Number(self.q('used_gb').value);
@@ -188,9 +194,9 @@ return view.extend({
 				M.confirmBox('校准本周期已用流量？', '这会将当前套餐周期已用值调整为输入值，每日和自然月记录不变。', {okText:'保存'});
 			confirmed.then(function(yes) {
 				if (!yes) return;
-				M.busy(self.q('save'), true); var toast = M.toast('正在保存流量设置…', {type:'busy', timeout:0});
+				self._saving = true; M.busy(self.q('save'), true); var toast = M.toast('正在保存流量设置…', {type:'busy', timeout:0});
 				L.resolveDefault(M.callTrafficSet(JSON.stringify(p), slot), {}).then(function(r) {
-					M.busy(self.q('save'), false);
+					self._saving = false; M.busy(self.q('save'), false);
 					if (!r.ok) toast.update(ERRORS[r.error] || '保存失败', 'error');
 					else { if (slot === trafficSlot()) { self.q('used_gb').value = ''; self._dirty = false; } toast.update('已保存', 'success'); self.refresh(); }
 					setTimeout(function() { toast.close(); }, 3000);
