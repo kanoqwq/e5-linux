@@ -142,8 +142,8 @@ bundle and Magisk ZIP. Compile time is UTC+8 to the second. It validates source
 files, matching kernel modules, image metadata and archive hashes. Debian release
 packaging remains a separate build path.
 
-To build the device-specific firmware ZIPs through GitHub Actions on a prepared
-Linux runner, see the [Actions build guide](docs/ACTIONS-BUILD.zh-CN.md).
+To build a device-specific firmware ZIP from your fork, select the model under
+**Actions → Build firmware ZIP → Run workflow**. See the [Actions build guide](docs/ACTIONS-BUILD.zh-CN.md).
 
 ## Repository layout
 
