@@ -69,6 +69,10 @@ make "${args[@]}" olddefconfig >> "$O/config.log"
 for option in SPRD_UMS9620_CLK USB_DWC3 USB_DWC3_DUAL_ROLE USB_XHCI_PLATFORM USB_ROLE_SWITCH USB_RTL8152 USB_USBNET USB_STORAGE USB_HID USB_SPRD_UMS9620_SSPHY MMC_SDHCI_SPRD F2FS_FS DEVTMPFS; do
     grep -qx "CONFIG_${option}=y" "$O/.config" || { echo "Missing $option" >&2; exit 1; }
 done
+if [ "${M8_CONFIG_ONLY:-0}" = 1 ]; then
+    cp "$O/.config" "$OUT/config"
+    exit 0
+fi
 make "${args[@]}" -j"${JOBS:-8}" Image modules > "$O/build.log" 2>&1 || { tail -65 "$O/build.log"; exit 1; }
 cp "$O/arch/arm64/boot/Image" "$OUT/Image"
 cp "$O/.config" "$OUT/config"
