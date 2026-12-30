@@ -3,7 +3,7 @@
 set -euo pipefail
 top=$(cd "$(dirname "$0")/.." && pwd)
 cd "$top"
-step=${1:?baseline, base or kernel}
+step=${1:?baseline, base, boot-tools or kernel}
 workspace=${2:?absolute CI workspace}
 profile=${3:-}
 source="$workspace/sources/e5-kernel"
@@ -35,6 +35,27 @@ case "$step" in
         tar -xzf work/openwrt/e5-openwrt-25.12.5-generic-rootfs.tar.gz -C "$workspace/base/e5"
         test -f "$workspace/base/e5/usr/share/e5-infoscreen/default.config"
         tar -cf "$workspace/base/defaults.tar" -C "$workspace/base/e5" etc/config etc/hosts
+        ;;
+    boot-tools)
+        toolroot=$(mktemp -d "${TMPDIR:?runner supplies owned temporary storage}/e5-f2fs-tools.XXXXXX")
+        names=$(python3 -c 'import runpy, sys; print("\n".join(runpy.run_path(sys.argv[1])["FILES"]))' \
+            "$top/boot/prepare-f2fs-tools.py")
+        readarray -t files <<< "$names"
+        docker run --rm --platform linux/arm64 \
+            -v "$toolroot:/boot-input" --entrypoint /bin/sh e5-openwrt-base:25.12.5 -ec '
+                for attempt in 1 2 3; do
+                    if apk update && apk add --no-scripts f2fs-tools resize2fs ucode-mod-fs; then break; fi
+                    [ "$attempt" -lt 3 ] || exit 1
+                    sleep 3
+                done
+                for name do
+                    source=/$name
+                    [ -f "$source" ] || source=/usr/$name
+                    mkdir -p "/boot-input/${name%/*}"
+                    cp -L "$source" "/boot-input/$name"
+                done
+            ' boot-tools "${files[@]}"
+        python3 "$top/boot/prepare-f2fs-tools.py" --root "$toolroot" --out "$workspace/artifacts/f2fs-tools"
         ;;
     kernel)
         case "$profile" in

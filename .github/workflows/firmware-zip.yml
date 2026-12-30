@@ -101,7 +101,10 @@ jobs:
           tar --zstd -xf "$RUNNER_TEMP/baseline.tar.zst" -C "$WORKSPACE" kernels/e5/root-modules.tar
           sudo python3 tools/build-release.py run --workspace "$WORKSPACE" --profiles e5 --label ci-base -- \
             bash tools/ci-profile-build.sh base "$WORKSPACE"
-          sudo tar --zstd -cf "$RUNNER_TEMP/base.tar.zst" -C "$WORKSPACE" base artifacts/lpac artifacts/uhttpd
+          sudo python3 tools/build-release.py run --workspace "$WORKSPACE" --profiles e5 --label ci-boot-tools -- \
+            bash tools/ci-profile-build.sh boot-tools "$WORKSPACE"
+          sudo tar --zstd -cf "$RUNNER_TEMP/base.tar.zst" -C "$WORKSPACE" \
+            base artifacts/lpac artifacts/uhttpd artifacts/f2fs-tools
           tar --zstd -cf "$RUNNER_TEMP/firmware-tools.tar.zst" work/wifi-sae work/iwinfo-ap-scan \
             work/busybox/ext/usr/bin/busybox out/openwrt out/native-screen \
             out/changxing60/ufs-id out/changxing60/ufs-id.build.json
@@ -204,7 +207,8 @@ jobs:
           args=(--workspace "$WORKSPACE" --profiles "$PROFILE" --config "$WORKSPACE/hosted.json")
           sudo python3 tools/build-release.py run "${args[@]}" --label ci-kernel -- \
             bash tools/ci-profile-build.sh kernel "$WORKSPACE" "$PROFILE"
-          sudo python3 tools/build-release.py package "${args[@]}" --label "$label"
+          sudo E5_F2FS_TOOLS="$WORKSPACE/artifacts/f2fs-tools" \
+            python3 tools/build-release.py package "${args[@]}" --label "$label"
           shopt -s nullglob
           releases=(out/releases/*-"$label"-*/BUILD-RUN.json)
           (( ${#releases[@]} == 1 ))

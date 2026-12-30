@@ -307,7 +307,16 @@ docker run --rm --platform linux/arm64 \
     -v "$TAROUT":/out -e NAME="$NAME" -e VERSION="$VERSION" -e E5_BUILD_EPOCH="${E5_BUILD_EPOCH:-}" -e CONTAINERS="$CONTAINERS" \
     e5-openwrt-base:$VER /bin/sh -euc '
 mkdir -p /var/lock /var/run /tmp
-apk update >/dev/null
+apk_retry() {
+    attempt=1
+    while ! apk "$@"; do
+        [ "$attempt" -lt 3 ] || return 1
+        attempt=$((attempt + 1))
+        echo "Retrying APK download (attempt $attempt/3)" >&2
+        sleep 3
+    done
+}
+apk_retry update >/dev/null
 sh /in/euicc-source/openwrt/upgrade-uhttpd.sh /
 apk add --allow-untrusted /in/block-mount-guarded.apk >/dev/null
 apk add e2fsprogs resize2fs >/dev/null
@@ -361,10 +370,10 @@ if [ -f /in/infoscreen/packages.txt ]; then
     grep -v "^#" /in/infoscreen/packages.txt > /tmp/pk
     if [ -s /tmp/tp ]; then grep -vxF -f /tmp/tp /tmp/pk > /tmp/pk2 || true; mv /tmp/pk2 /tmp/pk; fi
     [ -s /tmp/pk ] || { echo "no info screen packages to install" >&2; exit 1; }
-    apk add $(cat /tmp/pk) >/dev/null
+    apk_retry add $(cat /tmp/pk) >/dev/null
     echo "info screen packages: $(wc -l < /tmp/pk)"
     if [ -s /tmp/tp ]; then
-        apk add $(cat /in/transplant/deps) >/dev/null
+        apk_retry add $(cat /in/transplant/deps) >/dev/null
         cp -a /in/transplant/root/. /
         cat /in/transplant/installed >> /lib/apk/db/installed
         cat /in/transplant/names >> /etc/apk/world
