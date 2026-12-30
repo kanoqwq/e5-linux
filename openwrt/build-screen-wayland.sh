@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prepare native Wayland/DRM headers and libraries in the existing buildroot.
+# Prepare native information-screen headers and libraries in the existing buildroot.
 set -eu
 TOP=$(cd "$(dirname "$0")/.." && pwd)
 docker build -t unisoc-hostapd-build -f "$TOP/openwrt/hostapd.Dockerfile" "$TOP/openwrt"
@@ -18,4 +18,7 @@ docker run --rm "$@" -v "${UNISOC_WRT_CACHE:-e5-openwrt-src}:/build" \
     test -f staging_dir/target-aarch64_generic_musl/usr/include/wayland-client.h
     make -j"$JOBS" package/feeds/packages/libdrm/compile V=s CONFIG_PACKAGE_libdrm=m
     test -f staging_dir/target-aarch64_generic_musl/usr/include/xf86drm.h
+    make -j"$JOBS" package/libs/libjson-c/compile V=s CONFIG_PACKAGE_libjson-c=m
+    test -f staging_dir/target-aarch64_generic_musl/usr/include/json-c/json.h
+    test -f staging_dir/target-aarch64_generic_musl/usr/lib/libjson-c.so
     '
