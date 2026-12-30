@@ -158,6 +158,7 @@ def main():
     module_root = root / 'lib/modules'
     if module_root.is_symlink() or not module_root.resolve().is_relative_to(root.resolve()):
         raise ValueError('Kernel module staging escaped the prepared root')
+    module_root.mkdir(parents=True, exist_ok=True)
     for directory in module_root.iterdir():
         if directory.name != release:
             if directory.is_symlink() or not directory.is_dir():
