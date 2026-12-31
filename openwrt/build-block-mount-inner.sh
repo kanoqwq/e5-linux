@@ -8,9 +8,20 @@ exec 9>/cache/build.lock
 flock 9
 if [ ! -d "$sdk" ]; then
     if [ ! -s sdk.tar.zst ]; then
-        curl -fL --retry 3 -o sdk.tar.zst.part "https://downloads.openwrt.org/releases/25.12.5/targets/armsr/armv8/$sdk.tar.zst"
-        echo "$sdk_sha  sdk.tar.zst.part" | sha256sum -c -
-        mv sdk.tar.zst.part sdk.tar.zst
+        for mirror in https://downloads.openwrt.org \
+                      https://mirrors.ustc.edu.cn/openwrt \
+                      https://ftp.snt.utwente.nl/pub/software/openwrt; do
+            url="$mirror/releases/25.12.5/targets/armsr/armv8/$sdk.tar.zst"
+            echo "block-mount: fetching SDK from $url"
+            if curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+                    --connect-timeout 15 --max-time 600 --speed-limit 16384 --speed-time 60 \
+                    --retry 1 -o sdk.tar.zst.part "$url" &&
+                    printf '%s  sdk.tar.zst.part\n' "$sdk_sha" | sha256sum -c -; then
+                mv sdk.tar.zst.part sdk.tar.zst
+                break
+            fi
+        done
+        [ -s sdk.tar.zst ] || { echo "block-mount: all SDK downloads failed verification or transfer" >&2; exit 1; }
     fi
     echo "$sdk_sha  sdk.tar.zst" | sha256sum -c -
     tar --zstd -xf sdk.tar.zst
