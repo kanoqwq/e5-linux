@@ -1,0 +1,36 @@
+#!/bin/sh
+# OpenWrt apk-tools invokes wget with this argument list. Use a temporary file
+# for large package transfers so a failed attempt can resume without emitting
+# an incomplete stream to apk. Apk still verifies the signed repository data.
+set -eu
+if [ "$#" -ne 6 ] || [ "$1 $2 $5 $6" != '-q -T -O -' ] ||
+        ! command -v curl >/dev/null 2>&1; then
+    exec /usr/bin/wget "$@"
+fi
+url=$4
+case "$url" in
+    https://downloads.openwrt.org/releases/*.apk) ;;
+    *) exec /usr/bin/wget "$@" ;;
+esac
+
+directory=$(mktemp -d /tmp/e5-apk-transfer.XXXXXX)
+payload=$directory/package.apk
+trap 'rm -f "$payload"; rmdir "$directory"' EXIT
+trap 'exit 1' HUP INT TERM
+path=${url#https://downloads.openwrt.org}
+for mirror in https://downloads.openwrt.org \
+              https://mirrors.ustc.edu.cn/openwrt \
+              https://ftp.snt.utwente.nl/pub/software/openwrt; do
+    if curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 15 --max-time 420 --speed-limit 16384 --speed-time 45 \
+            --continue-at - --output "$payload" "$mirror$path"; then
+        cat "$payload"
+        exit
+    else
+        status=$?
+        # A server that ignores Range must not leave an unusable offset.
+        [ "$status" -ne 33 ] || rm -f "$payload"
+    fi
+done
+echo "E5 build: APK download failed for ${path##*/}" >&2
+exit 1

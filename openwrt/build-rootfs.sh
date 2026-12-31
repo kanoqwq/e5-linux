@@ -310,7 +310,8 @@ mkdir -p /var/lock /var/run /tmp/e5-build-apk
 apk_build() {
     # Keep the build cache outside the shipped root, and download the full
     # transaction before replacing packages such as dnsmasq.
-    apk --cache-dir /tmp/e5-build-apk --cache-predownload=yes "$@"
+    PATH="/in/feature-source/openwrt/build-apk-fetch:$PATH" \
+        apk --cache-dir /tmp/e5-build-apk --cache-predownload=yes "$@"
 }
 apk_retry() {
     attempt=1
