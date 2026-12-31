@@ -306,10 +306,15 @@ docker run --rm --platform linux/arm64 \
     -v "$WORK/extra":/in/extra:ro -e EXTRA_LIST="$EXTRA_LIST" -v "$TP":/in/transplant:ro \
     -v "$TAROUT":/out -e NAME="$NAME" -e VERSION="$VERSION" -e E5_BUILD_EPOCH="${E5_BUILD_EPOCH:-}" -e CONTAINERS="$CONTAINERS" \
     e5-openwrt-base:$VER /bin/sh -euc '
-mkdir -p /var/lock /var/run /tmp
+mkdir -p /var/lock /var/run /tmp/e5-build-apk
+apk_build() {
+    # Keep the build cache outside the shipped root, and download the full
+    # transaction before replacing packages such as dnsmasq.
+    apk --cache-dir /tmp/e5-build-apk --cache-predownload=yes "$@"
+}
 apk_retry() {
     attempt=1
-    while ! apk "$@"; do
+    while ! apk_build "$@"; do
         [ "$attempt" -lt 3 ] || return 1
         attempt=$((attempt + 1))
         echo "Retrying APK download (attempt $attempt/3)" >&2
@@ -318,53 +323,53 @@ apk_retry() {
 }
 apk_retry update >/dev/null
 sh /in/euicc-source/openwrt/upgrade-uhttpd.sh /
-apk add --allow-untrusted /in/block-mount-guarded.apk >/dev/null
-apk add e2fsprogs resize2fs >/dev/null
+apk_retry add --allow-untrusted /in/block-mount-guarded.apk >/dev/null
+apk_retry add e2fsprogs resize2fs >/dev/null
 # ModemManager first, from its local file (unsigned): its release is above the
 # repository one, so what depends on it takes this one and apk upgrade keeps it
-apk add --allow-untrusted /in/apk/modemmanager-1*.apk /in/apk/modemmanager-rpcd-*.apk >/dev/null
+apk_retry add --allow-untrusted /in/apk/modemmanager-1*.apk /in/apk/modemmanager-rpcd-*.apk >/dev/null
 # BlueZ the same way, patched (openwrt/build-bluez.sh: the SDP MTU headphones need)
-apk add --allow-untrusted /in/apk/bluez-libs-*.apk /in/apk/bluez-daemon-*.apk /in/apk/bluez-utils-5*.apk >/dev/null
+apk_retry add --allow-untrusted /in/apk/bluez-libs-*.apk /in/apk/bluez-daemon-*.apk /in/apk/bluez-utils-5*.apk >/dev/null
 # (dbus-utils: dbus-monitor, for e5-sms-notify)
 # (alsa-utils: aplay and amixer for the speaker, e5-audio-dsp and e5-volume)
 # (curl: the webhook of the SMS forward, /usr/libexec/e5-sms)
-apk add --allow-untrusted /in/wifi-sae/*.apk >/dev/null
-apk add --allow-untrusted /in/iwinfo-ap-scan/*.apk >/dev/null
+apk_retry add --allow-untrusted /in/wifi-sae/*.apk >/dev/null
+apk_retry add --allow-untrusted /in/iwinfo-ap-scan/*.apk >/dev/null
 # The cipher capability helper needs the section omitted by reduced iw builds.
-apk add dnsmasq-full iwinfo iw-full ip-full bash mount-utils luci-proto-modemmanager \
+apk_retry add dnsmasq-full iwinfo iw-full ip-full bash mount-utils luci-proto-modemmanager \
     dbus-utils alsa-utils curl openssl-util msmtp r8152-firmware ttyd luci-app-ttyd luci-i18n-ttyd-tr >/dev/null
 # Bluetooth audio: PulseAudio built with BlueZ (the -avahi variant carries
 # the bluetooth modules), run by /etc/init.d/e5-pulseaudio, not by its own
 # init script (which forbids loading the modules a connecting device needs)
-apk add pulseaudio-daemon-avahi pulseaudio-tools >/dev/null
+apk_retry add pulseaudio-daemon-avahi pulseaudio-tools >/dev/null
 # Reuse the tested Debian hostless FE_ST_VOICE backend for cellular audio.
-apk add --allow-untrusted /in/lpac/lpac-2.3.0-r1001.apk >/dev/null
-apk add python3 python3-openssl glib2 libjson-c5 alsa-lib rpcd-mod-ucode ucode-mod-rtnl ucode-mod-nl80211 >/dev/null
+apk_retry add --allow-untrusted /in/lpac/lpac-2.3.0-r1001.apk >/dev/null
+apk_retry add python3 python3-openssl glib2 libjson-c5 alsa-lib rpcd-mod-ucode ucode-mod-rtnl ucode-mod-nl80211 >/dev/null
 if [ "$CONTAINERS" = 1 ]; then
     # Do not run dockerd post-install scripts inside the build container.
-    apk add --no-scripts docker dockerd iptables-nft ip6tables-nft resize2fs >/dev/null
+    apk_retry add --no-scripts docker dockerd iptables-nft ip6tables-nft resize2fs >/dev/null
 fi
 # attended sysupgrade flashes whole-disk images: that would overwrite the eMMC
 # (removed before the translations below, whose package for it would hold it)
-apk del luci-app-attendedsysupgrade attendedsysupgrade-common owut >/dev/null 2>&1 || true
+apk_build del luci-app-attendedsysupgrade attendedsysupgrade-common owut >/dev/null 2>&1 || true
 if grep -q "^P:luci-app-attendedsysupgrade$" /lib/apk/db/installed; then
     echo "luci-app-attendedsysupgrade is still installed" >&2; exit 1
 fi
 # LuCI in Chinese: the base and each installed application'"'"'s translation
 # (the language is chosen at first boot, 93-e5-luci)
-apk add luci-i18n-base-zh-cn >/dev/null
+apk_retry add luci-i18n-base-zh-cn >/dev/null
 for p in $(sed -En "s/^P:luci-(app|proto)-//p" /lib/apk/db/installed); do
-    apk add "luci-i18n-$p-zh-cn" >/dev/null 2>&1 && echo "zh-cn: luci-i18n-$p-zh-cn"
+    apk_build add "luci-i18n-$p-zh-cn" >/dev/null 2>&1 && echo "zh-cn: luci-i18n-$p-zh-cn"
 done
 # the Argon theme (its release'"'"'s packages, unsigned)
-apk add --allow-untrusted $EXTRA_LIST >/dev/null
+apk_retry add --allow-untrusted $EXTRA_LIST >/dev/null
 echo "argon: $(sed -n "/^P:luci-theme-argon$/{n;s/^V://p}" /lib/apk/db/installed)"
 # the info screen'"'"'s packages (cage, cog, Mesa, ...), when there is one
 if [ -f /in/infoscreen/packages.txt ]; then
     # (the transplant above: used when the repository has none of those packages)
     : > /tmp/tp
     if [ -f /in/transplant/names ]; then
-        for p in $(cat /in/transplant/names); do apk search -e "$p" 2>/dev/null | grep -q . || echo "$p" >> /tmp/tp; done
+        for p in $(cat /in/transplant/names); do apk_build search -e "$p" 2>/dev/null | grep -q . || echo "$p" >> /tmp/tp; done
     fi
     # (busybox grep: an empty -f list matches every line, so it filters only when there is one)
     grep -v "^#" /in/infoscreen/packages.txt > /tmp/pk
