@@ -194,21 +194,32 @@ echo "modemmanager release $rel -> $((rel + 900 + E5REV)); patches:"; ls $P/patc
 } > .config
 make defconfig >/dev/null
 grep -E "^CONFIG_(GCC_VERSION|LIBC_VERSION|TARGET_ARCH_PACKAGES)=|^(# )?CONFIG_MODEMMANAGER" .config
+build_make() {
+    # The release runner captures stdout in its downloadable task log.
+    make "$@" V=s >/build/log 2>&1 || { cat /build/log; return 1; }
+}
 if [ ! -f staging_dir/.e5-toolchain-ok ]; then
     echo "== host tools and toolchain (first run)"
-    make tools/install toolchain/install -j"$JOBS" >/build/log 2>&1 || { tail -60 /build/log; exit 1; }
+    # Fetch the pinned OpenWrt archive before starting the parallel host build.
+    # Retry only the download, whose checksum is enforced by OpenWrt.
+    for attempt in 1 2 3; do
+        if build_make tools/gnulib/download; then break; fi
+        [ "$attempt" -lt 3 ] || exit 1
+        sleep "$((attempt * 5))"
+    done
+    build_make tools/install toolchain/install -j"$JOBS"
     touch staging_dir/.e5-toolchain-ok
 fi
 # the kernel, for the kmod packages the dependencies ask for (ppp wants
 # kmod-ppp); none of them is installed -- the E5 runs its vendor kernel
 if [ ! -f staging_dir/.e5-kernel-ok ]; then
     echo "== kernel (first run)"
-    make target/linux/compile -j"$JOBS" >/build/log 2>&1 || { tail -60 /build/log; exit 1; }
+    build_make target/linux/compile -j"$JOBS"
     touch staging_dir/.e5-kernel-ok
 fi
 echo "== modemmanager"
 make package/modemmanager/clean >/dev/null 2>&1 || true
-make package/modemmanager/compile -j"$JOBS" V=s >/build/log 2>&1 || { tail -160 /build/log; exit 1; }
+build_make package/modemmanager/compile -j"$JOBS"
 voice_source=$(find build_dir -path "*/modemmanager-*/src/mm-iface-modem-voice.c" -print -quit)
 [ -n "$voice_source" ] || { echo "missing patched voice source" >&2; exit 1; }
 python3 /work/voice-identity.py "$(dirname "$voice_source")"
