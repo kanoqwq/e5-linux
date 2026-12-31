@@ -18,7 +18,11 @@ preflight() {
     sha256sum -c files/SHA256SUMS > "$STATE/package-check.log"
     . "$P/files/tf-install.env"
     [ "$(id -u)" = 0 ] || fail 'root required'
-    [ "$(getprop ro.product.model)" = "$ANDROID_MODEL" ] || fail 'wrong device model for this package'
+    model=$(getprop ro.product.model)
+    if [ "$model" != "$ANDROID_MODEL" ]; then
+        [ -n "${ANDROID_MODEL_ALIAS:-}" ] && [ "$model" = "$ANDROID_MODEL_ALIAS" ] ||
+            fail 'wrong device model for this package'
+    fi
     case "$(getprop ro.boot.slot_suffix)" in
         _a) ANDROID_SLOT=a; LINUX_SLOT=b ;; _b) ANDROID_SLOT=b; LINUX_SLOT=a ;;
         *) fail 'Android slot unavailable' ;;
@@ -62,7 +66,7 @@ preflight() {
     [ "$(blockdev --getsize64 "$PART")" -ge "$RAW_BYTES" ] || fail 'TF target is too small'
     free=$(df -Pk "$STATE" | awk 'END {print $4}')
     [ "$free" -ge $((RAW_BYTES / 1024 + BOOT_BYTES / 1024 + 262144)) ] || fail 'insufficient Android temporary space (raw image + boot backup + 256 MiB required)'
-    echo "[TF] Model $ANDROID_MODEL, target $PART; SELECTED TF TARGET WILL BE ERASED (no repartitioning)"
+    echo "[TF] Model $model, target $PART; SELECTED TF TARGET WILL BE ERASED (no repartitioning)"
 }
 prepare_firmware() {
     gzip -dc "$P/files/openwrt.ext4.gz" > "$STATE/convert.ext4"

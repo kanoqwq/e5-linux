@@ -48,7 +48,7 @@ class Package(unittest.TestCase):
         (files / 'ext4-tools.tar').write_bytes(b'ext4 tools fixture; never executed')
         (files / 'install-lock-tools.tar').write_bytes(b'lock tools fixture; never executed')
         (files / 'boot.json').write_text(json.dumps({'overlay_files': 0, 'sha256': finish['digest'](files / 'boot.img')}))
-        (files / 'device-profile.json').write_text(json.dumps({'profile': profile, 'android_models': [finish['MODELS'][profile]]}))
+        (files / 'device-profile.json').write_text(json.dumps({'profile': profile, 'android_models': finish['ANDROID_MODELS'][profile]}))
         (files / 'VERSION').write_text('hybrid fixture\n')
         with gzip.open(files / 'openwrt.ext4.gz', 'wb') as stream: stream.write(bytes(4096))
         for src, dst in [('boot/storage.sh', 'files/storage.sh'), ('tools/android-bootchain.sh', 'files/android-bootchain.sh'),
@@ -81,6 +81,10 @@ class Package(unittest.TestCase):
                 self.assertTrue(all(p.name.isascii() for p in package.rglob('*')))
                 self.assertNotIn('@MODEL@', (package / 'START-HERE.md').read_text(encoding='utf-8'))
                 self.assertIn(f'ANDROID_MODEL=', (package / 'files/tf-install.env').read_text())
+                if profile == 'yuanhang41s':
+                    manifest = json.loads((package / 'files/device-profile.json').read_text())
+                    self.assertEqual(manifest['android_models'], ['ZTE 7546N', 'ZTE 7541N'])
+                    self.assertIn("ANDROID_MODEL_ALIAS='ZTE 7541N'", (package / 'files/tf-install.env').read_text())
                 self.assertEqual(hashes, {line.split(None, 1)[1]: line.split(None, 1)[0]
                                          for line in (package / 'files/SHA256SUMS').read_text().splitlines()})
                 for name, expected in hashes.items(): self.assertEqual(finish['digest'](package / name), expected, name)

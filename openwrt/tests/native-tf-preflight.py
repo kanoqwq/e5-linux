@@ -17,12 +17,18 @@ class Preflight(unittest.TestCase):
         cases += [(True,profile,state,True,slot)
                   for profile in ('e5','m8','t551m','t512n','yuanhang41s','k1','lym10k')
                   for state in ('orange','green','yellow','red','') for slot in ('a','b')]
-        for include,profile,verified,allowed,slot in cases:
-            with self.subTest(include=include,profile=profile,verified=verified),tempfile.TemporaryDirectory() as directory:
+        cases = [(*case, None) for case in cases]
+        cases += [(True, 'yuanhang41s', 'orange', allowed, slot, 'ZTE 7541N')
+                  for allowed in (True, False) for slot in ('a', 'b')]
+        for include,profile,verified,allowed,slot,actual_model in cases:
+            with self.subTest(include=include,profile=profile,verified=verified,actual_model=actual_model),tempfile.TemporaryDirectory() as directory:
                 root=Path(directory);package=root/'package';state=root/'state'
                 (package/'files').mkdir(parents=True);state.mkdir()
                 model = {'m8':'M8','t551m':'T551M','t512n':'T512N','yuanhang41s':'ZTE 7546N','k1':'angelcare K1','lym10k':'LYM-10K'}.get(profile,'E5')
-                (package/'files/tf-install.env').write_text(f'PROFILE={profile}\nANDROID_MODEL="{model}"\nBOOT_BYTES=4096\nSLOT_ROLES_VERSION=1\n')
+                config = f'PROFILE={profile}\nANDROID_MODEL="{model}"\nBOOT_BYTES=4096\nSLOT_ROLES_VERSION=1\n'
+                if profile == 'yuanhang41s':
+                    config += 'ANDROID_MODEL_ALIAS="ZTE 7541N"\n'
+                (package/'files/tf-install.env').write_text(config)
                 node=root/'dev/block/by-name';node.mkdir(parents=True)
                 for n in ('boot_a','boot_b','misc'):(node/n).touch()
                 script=(TOP/'openwrt/bundle/magisk-tf-install.sh').read_text()
@@ -43,7 +49,7 @@ blockdev(){ echo 4096; }
                 fixture=root/'library.sh';fixture.write_text(code)
                 harness='. "$LIB"; preflight'
                 board=({'k1':'ums9157_2h10','lym10k':'RY5G'}.get(profile,'P720S11')) if allowed else 'wrong-board'
-                env=dict(os.environ,LIB=str(fixture),E5_TF_LIB='1',P=str(package),STATE=str(state),TEST_MODEL=model,TEST_VERIFIED=verified,TEST_SLOT=slot,TEST_BOARD=board)
+                env=dict(os.environ,LIB=str(fixture),E5_TF_LIB='1',P=str(package),STATE=str(state),TEST_MODEL=actual_model or model,TEST_VERIFIED=verified,TEST_SLOT=slot,TEST_BOARD=board)
                 result=subprocess.run(['busybox','ash','-ec',harness],env=env,capture_output=True,text=True)
                 self.assertNotEqual(result.returncode,0)
                 self.assertEqual((state/'reached-boot-check').exists(),include and allowed,result.stdout+result.stderr)

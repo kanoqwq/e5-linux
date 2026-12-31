@@ -12,6 +12,8 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 MODELS = {'e5': 'E5', 't551m': 'T551M', 'm8': 'VIPME M8', 't512n': 'T512N', 'yuanhang41s':'ZTE 7546N', 'k1':'angelcare K1', 'lym10k': 'LYM-10K', 'changxing60': 'ZTE 7552N', 'y60': 'CP23NV3'}
+ANDROID_MODELS = {profile: [model] for profile, model in MODELS.items()}
+ANDROID_MODELS['yuanhang41s'].append('ZTE 7541N')
 
 
 def digest(path):
@@ -57,7 +59,7 @@ def finalize(package, profile, bootctl):
     if helper[:6] != b'\x7fELF\x02\x01' or helper[18:20] != b'\xb7\x00':
         raise ValueError('e5-bootctl must be an ARM64 ELF executable')
     manifest = json.loads((files / 'device-profile.json').read_text())
-    if manifest != {'profile': profile, 'android_models': [MODELS[profile]]}:
+    if manifest != {'profile': profile, 'android_models': ANDROID_MODELS[profile]}:
         raise ValueError('package profile mismatch')
     boot = json.loads((files / 'boot.json').read_text())
     if digest(files / 'boot.img') != boot['sha256'] or boot.get('overlay_files') != 0:
@@ -93,6 +95,8 @@ def finalize(package, profile, bootctl):
               'SLOT_ROLES_VERSION':str(boot.get('slot_roles_version',0)),
               'RAW_BYTES': str(size), 'RAW_SHA256': raw_hash.hexdigest(),
               'BOOT_BYTES': str((files / 'boot.img').stat().st_size), 'BOOT_SHA256': boot['sha256']}
+    if profile == 'yuanhang41s':
+        values['ANDROID_MODEL_ALIAS'] = ANDROID_MODELS[profile][1]
     (files / 'tf-install.env').write_text(''.join(k + '=' + shlex.quote(v) + '\n' for k, v in values.items()), newline='\n')
     guide = (package / 'START-HERE.md').read_text(encoding='utf-8')
     if profile == 'y60':

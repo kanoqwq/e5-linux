@@ -21,7 +21,8 @@ import time
 import zipfile
 
 TOP = Path(__file__).resolve().parents[1]
-MODELS = {'e5': ['E5'], 't551m': ['T551M'], 'm8': ['VIPME M8'], 't512n': ['T512N'], 'yuanhang41s': ['ZTE 7546N'], 'k1': ['angelcare K1'], 'lym10k': ['LYM-10K'], 'changxing60': ['ZTE 7552N'], 'y60': ['CP23NV3']}
+BUNDLE = runpy.run_path(str(TOP / 'openwrt/bundle/finalize-package.py'))
+MODELS = BUNDLE['ANDROID_MODELS']
 
 
 def digest(path):
@@ -302,7 +303,7 @@ def main():
     (files / 'VERSION').write_text(name + ' (' + release + ')\n')
     run(a.cc, '-static', '-Os', '-s', '-Wall', '-Wextra', '-Werror',
         '-o', files / 'e5-bootctl', TOP / 'magisk/e5-linux-switch/bootctl.c')
-    checks = runpy.run_path(str(TOP / 'openwrt/bundle/finalize-package.py'))['finalize'](
+    checks = BUNDLE['finalize'](
         package, a.profile, files / 'e5-bootctl')
     spec = importlib.util.spec_from_file_location('packaged_flash', package / 'OpenWrt-Installer.py')
     flash = importlib.util.module_from_spec(spec)
@@ -311,7 +312,7 @@ def main():
     assert flash.gz_usize(str(files / 'openwrt.ext4.gz')) == 2147483648
     a.output.mkdir(parents=True, exist_ok=True)
     archive = a.work / (name + '.zip')
-    runpy.run_path(str(TOP / 'openwrt/bundle/finalize-package.py'))['write_zip'](package, archive)
+    BUNDLE['write_zip'](package, archive)
     with zipfile.ZipFile(archive) as z:
         assert z.testzip() is None
         for n, want in checks.items():

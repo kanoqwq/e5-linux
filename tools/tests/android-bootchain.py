@@ -175,6 +175,19 @@ class Transaction(unittest.TestCase):
         self.props.write_text('ro.boot.slot_suffix=_a\nro.boot.verifiedbootstate=green\n')
         self.refused()
 
+    def test_41_uses_41s_layout_with_its_existing_boot_requirement(self):
+        props = ('ro.product.model=ZTE 7541N\nro.product.device=P720S11\n'
+                 'ro.boot.slot_suffix=_a\nro.boot.verifiedbootstate=orange\n')
+        self.props.write_text(props)
+        result = self.run_script('check')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('BOOTCHAIN-PLAN a b uboot sml teecfg trustos vbmeta', result.stdout)
+        self.assertEqual(self.snapshot(), self.original)
+        self.props.write_text(props.replace('P720S11', 'other'))
+        self.refused()
+        self.props.write_text(props.replace('orange', 'green'))
+        self.refused()
+
     def test_t512n_engineering_green_check_is_read_only(self):
         self.props.write_text('ro.product.model=T512N\nro.boot.slot_suffix=_a\nro.boot.verifiedbootstate=green\n')
         for shell in SHELLS:

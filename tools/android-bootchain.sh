@@ -90,6 +90,9 @@ case "$(getprop ro.product.model)" in
         [ "$(getprop ro.product.device)" = P720S20 ] || fail 'unknown Changxing60 board'
         PARTS="$PARTS dtbo vendor_boot" ;;
     'ZTE 7546N') [ "$(getprop ro.product.device)" = P720S11 ] || fail 'unknown 41S board' ;;
+    'ZTE 7541N')
+        [ "$(getprop ro.product.device)" = P720S11 ] || fail 'unknown Yuanhang 41 board'
+        [ "$(getprop ro.boot.verifiedbootstate)" = orange ] || fail 'unlocked bootloader required' ;;
     CP23NV3)
         [ "$(getprop ro.product.device)" = CP23NV3 ] || fail 'unknown Y60 board'
         [ "$(getprop ro.boot.verifiedbootstate)" = orange ] || fail 'unlocked bootloader required'
